@@ -1,0 +1,43 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import App from './App'
+import { accessLevelLabel, isScopeWithin } from './features/tianquan/types'
+
+describe('Tianquan unified DataScope policy helpers', () => {
+  it('enforces ButtonScope <= PageQueryScope containment', () => {
+    expect(isScopeWithin('FOLLOW_PAGE', 'DEPT')).toBe(true)
+    expect(isScopeWithin('SELF', 'DEPT')).toBe(true)
+    expect(isScopeWithin('DEPT', 'DEPT')).toBe(true)
+    expect(isScopeWithin('ALL', 'DEPT')).toBe(false)
+    expect(isScopeWithin('ORG', 'DEPT')).toBe(false)
+    expect(isScopeWithin('DEPT_AND_SUB', 'ORG')).toBe(true)
+    expect(accessLevelLabel('MASKED')).toBe('脱敏可见')
+    expect(accessLevelLabel('WRITABLE')).toBe('明文可写')
+  })
+})
+
+describe('Tianquan unified App entry', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.restoreAllMocks()
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    })
+  })
+
+  it('renders unified Dark Aurora login page when unauthenticated', () => {
+    render(<App />)
+    expect(screen.getByText('天权 · 统一身份与权限治理')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /进入天权控制台/ })).toBeInTheDocument()
+  })
+})

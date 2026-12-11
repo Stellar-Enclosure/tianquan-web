@@ -1,0 +1,484 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  DeleteOutlined,
+  PlusOutlined,
+  SafetyOutlined,
+  SettingOutlined,
+  UserOutlined,
+} from '@ant-design/icons'
+import {
+  Avatar,
+  Button,
+  Card,
+  Checkbox,
+  Divider,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Typography,
+  message,
+} from 'antd'
+import { useFeatureApi } from '../../api/tianquanClient'
+import type {
+  DeptItem,
+  EmpNoRule,
+  OrgItem,
+  PositionItem,
+  RoleItem,
+  StaffItem,
+  UserItem,
+} from './types'
+
+// ============================================================================
+// 6. 用户管理 (/iam/users) — 全局自然人，按国家聚合的国籍+法定证件列表 + 银行卡列表（每行均含备注与多附件）
+// ============================================================================
+export function UsersPage() {
+  const api = useFeatureApi()
+  const qc = useQueryClient()
+  const [msg, ctxHolder] = message.useMessage()
+  const [filters, setFilters] = useState({ username: '', realName: '', mobile: '', email: '', status: '' })
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState<UserItem | null>(null)
+  const [form] = Form.useForm()
+
+  const usersQ = useQuery({
+    queryKey: ['tq', 'users', filters],
+    queryFn: () => api.request<UserItem[]>('/api/v1/tianquan/users', { query: filters }),
+  })
+
+  const saveMut = useMutation({
+    mutationFn: (v: Record<string, unknown>) =>
+      editing
+        ? api.request(`/api/v1/tianquan/users/${editing.id}`, { method: 'PUT', body: v })
+        : api.request('/api/v1/tianquan/users', { method: 'POST', body: v }),
+    onSuccess: () => {
+      msg.success(editing ? '用户信息已更新' : '用户已创建')
+      setModalOpen(false)
+      void qc.invalidateQueries({ queryKey: ['tq', 'users'] })
+    },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
+  const statusMut = useMutation({
+    mutationFn: ({ id, status }: { id: number; status: string }) =>
+      api.request(`/api/v1/tianquan/users/${id}/status`, { method: 'PATCH', body: { status, reason: '管理员变更账号状态' } }),
+    onSuccess: () => {
+      msg.success('用户状态已更新')
+      void qc.invalidateQueries({ queryKey: ['tq', 'users'] })
+    },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
+  return (
+    <div className="tq-page">
+      {ctxHolder}
+      <div className="tq-header">
+        <h2 className="tq-header-title">用户管理</h2>
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={() => {
+            setEditing(null)
+            form.resetFields()
+            form.setFieldsValue({ gender: 'UNDISCLOSED', status: 'ACTIVE', identityDocs: [], bankCards: [] })
+            setModalOpen(true)
+          }}
+        >
+          新增用户
+        </Button>
+      </div>
+
+      <Card className="tq-filter-card" size="small">
+        <Space wrap>
+          <Input placeholder="登录账号" style={{ width: 140 }} value={filters.username} onChange={(e) => setFilters((f) => ({ ...f, username: e.target.value }))} allowClear />
+          <Input placeholder="真实姓名" style={{ width: 130 }} value={filters.realName} onChange={(e) => setFilters((f) => ({ ...f, realName: e.target.value }))} allowClear />
+          <Input placeholder="手机号" style={{ width: 140 }} value={filters.mobile} onChange={(e) => setFilters((f) => ({ ...f, mobile: e.target.value }))} allowClear />
+          <Input placeholder="邮箱" style={{ width: 160 }} value={filters.email} onChange={(e) => setFilters((f) => ({ ...f, email: e.target.value }))} allowClear />
+          <Select placeholder="全部状态" style={{ width: 120 }} value={filters.status || undefined} onChange={(v) => setFilters((f) => ({ ...f, status: v ?? '' }))} allowClear options={[{ value: 'ACTIVE', label: '已启用' }, { value: 'DISABLED', label: '已停用' }]} />
+          <Button onClick={() => setFilters({ username: '', realName: '', mobile: '', email: '', status: '' })}>重置</Button>
+        </Space>
+      </Card>
+
+      <Card className="tq-table-card" styles={{ body: { padding: 0 } }}>
+        <Table<UserItem>
+          rowKey="id"
+          loading={usersQ.isPending}
+          dataSource={usersQ.data ?? []}
+          scroll={{ x: 1040 }}
+          columns={[
+            {
+              title: '用户',
+              key: 'user',
+              render: (_, r) => (
+                <Space>
+                  <Avatar src={r.avatarUrl || undefined} icon={<UserOutlined />} size="small" />
+                  <div>
+                    <strong>{r.realName}</strong>
+                    <div className="tq-mono" style={{ color: '#64748B' }}>{r.username}</div>
+                  </div>
+                </Space>
+              ),
+            },
+            { title: '性别 / 民族', key: 'gen', render: (_, r) => `${r.gender === 'MALE' ? '男' : r.gender === 'FEMALE' ? '女' : '保密'} · ${r.ethnicity || '—'}` },
+            { title: '手机号', dataIndex: 'mobile', render: (v) => <span className="tq-mono">{v || '—'}</span> },
+            { title: '邮箱', dataIndex: 'email', render: (v) => v || '—' },
+            {
+              title: '国籍与法定证件',
+              dataIndex: 'identityDocs',
+              render: (docs: UserItem['identityDocs']) =>
+                docs?.length ? (
+                  <Space size={[4, 4]} wrap>
+                    {docs.map((d, i) => <Tag color="blue" key={i}>{d.country}</Tag>)}
+                  </Space>
+                ) : '—',
+            },
+            { title: '银行卡', dataIndex: 'bankCards', render: (c: UserItem['bankCards']) => c?.length ? `${c.length} 张` : '—' },
+            { title: '状态', dataIndex: 'status', render: (s) => s === 'ACTIVE' ? <Tag color="success">已启用</Tag> : <Tag color="error">已停用</Tag> },
+            {
+              title: '操作',
+              key: 'actions',
+              render: (_, r) => (
+                <Space>
+                  <Button type="link" size="small" onClick={() => { setEditing(r); form.setFieldsValue(r); setModalOpen(true) }}>编辑</Button>
+                  <Button type="link" size="small" danger={r.status === 'ACTIVE'} onClick={() => statusMut.mutate({ id: r.id, status: r.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' })}>
+                    {r.status === 'ACTIVE' ? '停用' : '启用'}
+                  </Button>
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Card>
+
+      <Modal
+        title={editing ? `编辑用户 · ${editing.realName}` : '新增全局用户'}
+        open={modalOpen}
+        width={820}
+        onCancel={() => setModalOpen(false)}
+        onOk={() => void form.submit()}
+        confirmLoading={saveMut.isPending}
+      >
+        <Form form={form} layout="vertical" onFinish={(v) => saveMut.mutate(v)}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0 12px' }}>
+            <Form.Item name="username" label="登录账号" rules={[{ required: true }]}><Input disabled={Boolean(editing)} /></Form.Item>
+            <Form.Item name="realName" label="真实姓名" rules={[{ required: true }]}><Input /></Form.Item>
+            <Form.Item name="gender" label="性别"><Select options={[{ value: 'MALE', label: '男' }, { value: 'FEMALE', label: '女' }, { value: 'UNDISCLOSED', label: '保密' }]} /></Form.Item>
+            <Form.Item name="ethnicity" label="民族 / 种族"><Input placeholder="如：汉族" /></Form.Item>
+            <Form.Item name="mobile" label="手机号"><Input /></Form.Item>
+            <Form.Item name="email" label="邮箱"><Input /></Form.Item>
+          </div>
+
+          <Divider plain>国籍与法定证件列表（按国家聚合，防止跨国证件错配）</Divider>
+          <Form.List name="identityDocs">
+            {(fields, { add, remove }) => (
+              <>
+                {fields.map((f) => (
+                  <div key={f.key} className="tq-subcard">
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0 10px' }}>
+                      <Form.Item {...f} name={[f.name, 'country']} label="国籍 / 签发国" rules={[{ required: true }]}><Input placeholder="中国 (CN)" /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'nationalityType']} label="国籍性质"><Input placeholder="主国籍 / 第二国籍" /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'idCardNo']} label="身份证 / 国民号"><Input /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'passportNo']} label="护照号"><Input /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'driverLicenseNo']} label="驾照号及车型"><Input /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'validUntil']} label="证件有效期"><Input placeholder="2035-01-01" /></Form.Item>
+                    </div>
+                    <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                      <Form.Item {...f} name={[f.name, 'note']} label="备注" style={{ flex: 1, marginBottom: 0, width: 520 }}><Input placeholder="填写签发机关或说明" /></Form.Item>
+                      <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(f.name)}>移除该国证件</Button>
+                    </Space>
+                  </div>
+                ))}
+                <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ country: '中国 (CN)', nationalityType: '主国籍', attachments: [] })}>添加国家证件组</Button>
+              </>
+            )}
+          </Form.List>
+
+          <Divider plain>银行卡列表</Divider>
+          <Form.List name="bankCards">
+            {(fields, { add, remove }) => (
+              <>
+                {fields.map((f) => (
+                  <div key={f.key} className="tq-subcard">
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0 10px' }}>
+                      <Form.Item {...f} name={[f.name, 'bankName']} label="开户行" rules={[{ required: true }]}><Input /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'cardNo']} label="银行卡号" rules={[{ required: true }]}><Input /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'accountHolder']} label="持卡人"><Input /></Form.Item>
+                    </div>
+                    <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                      <Form.Item {...f} name={[f.name, 'note']} label="备注" style={{ flex: 1, marginBottom: 0, width: 520 }}><Input placeholder="如：工资卡 / 报销卡" /></Form.Item>
+                      <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(f.name)}>移除</Button>
+                    </Space>
+                  </div>
+                ))}
+                <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ bankName: '', cardNo: '', attachments: [] })}>添加银行卡</Button>
+              </>
+            )}
+          </Form.List>
+        </Form>
+      </Modal>
+    </div>
+  )
+}
+
+// ============================================================================
+// 7. 职员管理 (/iam/staffs) — 独立于用户，含组织部门树、工号规则、独立角色绑定、HR 经历列表与离职归档
+// ============================================================================
+export function StaffsPage() {
+  const api = useFeatureApi()
+  const qc = useQueryClient()
+  const [msg, ctxHolder] = message.useMessage()
+  const [selectedOrgId, setSelectedOrgId] = useState<number | undefined>()
+  const [selectedDeptId, setSelectedDeptId] = useState<number | undefined>()
+  const [filters, setFilters] = useState({ empNo: '', name: '', status: '' })
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState<StaffItem | null>(null)
+  const [roleModalStaff, setRoleModalStaff] = useState<StaffItem | null>(null)
+  const [selectedRoleIds, setSelectedRoleIds] = useState<number[]>([])
+  const [ruleOpen, setRuleOpen] = useState(false)
+  const [form] = Form.useForm()
+  const [ruleForm] = Form.useForm()
+
+  const orgsQ = useQuery({ queryKey: ['tq', 'orgs-all'], queryFn: () => api.request<OrgItem[]>('/api/v1/tianquan/organizations') })
+  const deptsQ = useQuery({ queryKey: ['tq', 'depts-all'], queryFn: () => api.request<DeptItem[]>('/api/v1/tianquan/departments') })
+  const posQ = useQuery({ queryKey: ['tq', 'pos-all'], queryFn: () => api.request<PositionItem[]>('/api/v1/tianquan/positions') })
+  const usersQ = useQuery({ queryKey: ['tq', 'users-all'], queryFn: () => api.request<UserItem[]>('/api/v1/tianquan/users') })
+  const rolesQ = useQuery({ queryKey: ['tq', 'roles-all'], queryFn: () => api.request<RoleItem[]>('/api/v1/tianquan/roles') })
+  const ruleQ = useQuery({ queryKey: ['tq', 'empno-rule'], queryFn: () => api.request<EmpNoRule>('/api/v1/tianquan/staffs/emp-no-rule') })
+  const staffsQ = useQuery({
+    queryKey: ['tq', 'staffs', selectedOrgId, selectedDeptId, filters],
+    queryFn: () => api.request<StaffItem[]>('/api/v1/tianquan/staffs', { query: { ...filters, orgId: selectedOrgId, deptId: selectedDeptId } }),
+  })
+
+  const saveMut = useMutation({
+    mutationFn: (v: Record<string, unknown>) =>
+      editing
+        ? api.request(`/api/v1/tianquan/staffs/${editing.id}`, { method: 'PUT', body: v })
+        : api.request('/api/v1/tianquan/staffs', { method: 'POST', body: v }),
+    onSuccess: () => { msg.success(editing ? '职员档案已更新' : '职员已新增'); setModalOpen(false); void qc.invalidateQueries({ queryKey: ['tq', 'staffs'] }) },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
+  const bindRolesMut = useMutation({
+    mutationFn: ({ id, roleIds }: { id: number; roleIds: number[] }) =>
+      api.request(`/api/v1/tianquan/staffs/${id}/roles`, { method: 'PUT', body: { roleIds, reason: '职员角色绑定调整' } }),
+    onSuccess: () => { msg.success('职员角色已保存'); setRoleModalStaff(null); void qc.invalidateQueries({ queryKey: ['tq', 'staffs'] }) },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
+  const archiveMut = useMutation({
+    mutationFn: (id: number) => api.request(`/api/v1/tianquan/staffs/${id}/archive`, { method: 'POST', body: { reason: '办理离职归档' } }),
+    onSuccess: () => { msg.success('职员已离职归档'); void qc.invalidateQueries({ queryKey: ['tq', 'staffs'] }) },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
+  const saveRuleMut = useMutation({
+    mutationFn: (v: Record<string, unknown>) => api.request('/api/v1/tianquan/staffs/emp-no-rule', { method: 'PUT', body: v }),
+    onSuccess: () => { msg.success('工号规则已保存'); setRuleOpen(false); void qc.invalidateQueries({ queryKey: ['tq', 'empno-rule'] }) },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
+  const orgs = orgsQ.data ?? []
+  const depts = deptsQ.data ?? []
+
+  return (
+    <div className="tq-page">
+      {ctxHolder}
+      <div className="tq-header">
+        <h2 className="tq-header-title">职员管理</h2>
+        <Space>
+          <Button icon={<SettingOutlined />} onClick={() => { ruleForm.setFieldsValue(ruleQ.data ?? { prefix: 'EMP', dateFormat: 'YYYY', seqLength: 4, nextSeq: 1 }); setRuleOpen(true) }}>
+            工号规则设置
+          </Button>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => {
+              setEditing(null)
+              form.resetFields()
+              form.setFieldsValue({ status: 'ACTIVE', orgId: selectedOrgId, deptId: selectedDeptId, extraDeptIds: [], extraPositionIds: [], workExperiences: [], educationExperiences: [], resumes: [] })
+              setModalOpen(true)
+            }}
+          >
+            新增职员
+          </Button>
+        </Space>
+      </div>
+
+      <div className="tq-split">
+        <Card className="tq-tree-card" size="small" title="组织 / 部门架构">
+          <button type="button" className={`tq-tree-node ${!selectedOrgId && !selectedDeptId ? 'active' : ''}`} onClick={() => { setSelectedOrgId(undefined); setSelectedDeptId(undefined) }}>
+            <span>🏢 全部职员</span>
+          </button>
+          {orgs.map((o) => (
+            <div key={o.id}>
+              <button type="button" className={`tq-tree-node ${selectedOrgId === o.id && !selectedDeptId ? 'active' : ''}`} onClick={() => { setSelectedOrgId(o.id); setSelectedDeptId(undefined) }}>
+                <span>🏢 {o.name}</span>
+              </button>
+              {depts.filter((d) => d.orgId === o.id).map((d) => (
+                <button type="button" key={d.id} className={`tq-tree-node ${selectedDeptId === d.id ? 'active' : ''}`} style={{ paddingLeft: 24 }} onClick={() => { setSelectedOrgId(o.id); setSelectedDeptId(d.id) }}>
+                  <span>📁 {d.name}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </Card>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Card className="tq-filter-card" size="small">
+            <Space wrap>
+              <Input placeholder="工号" style={{ width: 140 }} value={filters.empNo} onChange={(e) => setFilters((f) => ({ ...f, empNo: e.target.value }))} allowClear />
+              <Input placeholder="职员姓名" style={{ width: 140 }} value={filters.name} onChange={(e) => setFilters((f) => ({ ...f, name: e.target.value }))} allowClear />
+              <Select placeholder="全部状态" style={{ width: 130 }} value={filters.status || undefined} onChange={(v) => setFilters((f) => ({ ...f, status: v ?? '' }))} allowClear options={[{ value: 'ACTIVE', label: '在职' }, { value: 'ARCHIVED', label: '已离职归档' }]} />
+              <Button onClick={() => setFilters({ empNo: '', name: '', status: '' })}>重置</Button>
+            </Space>
+          </Card>
+
+          <Card className="tq-table-card" styles={{ body: { padding: 0 } }}>
+            <Table<StaffItem>
+              rowKey="id"
+              loading={staffsQ.isPending}
+              dataSource={staffsQ.data ?? []}
+              scroll={{ x: 1120 }}
+              columns={[
+                { title: '工号', dataIndex: 'empNo', render: (v) => <span className="tq-mono"><strong>{v}</strong></span> },
+                { title: '姓名 / 账号', key: 'name', render: (_, r) => <div><strong>{r.name}</strong><div className="tq-mono" style={{ color: '#64748B' }}>{r.username}</div></div> },
+                { title: '主组织 / 部门', key: 'org', render: (_, r) => `${r.orgName || '—'} / ${r.deptName || '—'}` },
+                { title: '主岗位', dataIndex: 'positionName', render: (v) => v || '—' },
+                {
+                  title: '已绑定角色',
+                  dataIndex: 'roles',
+                  render: (roles: StaffItem['roles']) =>
+                    roles?.length ? (
+                      <Space size={[4, 4]} wrap>
+                        {roles.map((rl) => <Tag color="processing" key={rl.id}>{rl.name}</Tag>)}
+                      </Space>
+                    ) : <Typography.Text type="secondary">未绑定</Typography.Text>,
+                },
+                { title: '入职 / 离职日期', key: 'dates', render: (_, r) => <div style={{ fontSize: 12 }}>{r.hireDate || '—'}{r.leaveDate ? <div style={{ color: '#CF1322' }}>离职: {r.leaveDate}</div> : null}</div> },
+                { title: '状态', dataIndex: 'status', render: (s) => s === 'ACTIVE' ? <Tag color="success">在职</Tag> : <Tag color="warning">已离职归档</Tag> },
+                {
+                  title: '操作',
+                  key: 'actions',
+                  render: (_, r) => (
+                    <Space>
+                      <Button type="link" size="small" icon={<SafetyOutlined />} onClick={() => { setRoleModalStaff(r); setSelectedRoleIds((r.roles ?? []).map((x) => x.id)) }}>角色绑定</Button>
+                      <Button type="link" size="small" onClick={() => { setEditing(r); form.setFieldsValue(r); setModalOpen(true) }}>编辑</Button>
+                      {r.status === 'ACTIVE' && (
+                        <Button type="link" danger size="small" onClick={() => archiveMut.mutate(r.id)}>离职归档</Button>
+                      )}
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        </div>
+      </div>
+
+      <Modal title={editing ? `编辑职员档案 · ${editing.name}` : '新增职员'} open={modalOpen} width={840} onCancel={() => setModalOpen(false)} onOk={() => void form.submit()} confirmLoading={saveMut.isPending}>
+        <Form form={form} layout="vertical" onFinish={(v) => saveMut.mutate(v)}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0 12px' }}>
+            <Form.Item name="userId" label="关联全局用户" rules={[{ required: true }]}><Select disabled={Boolean(editing)} options={(usersQ.data ?? []).map((u) => ({ value: u.id, label: `${u.realName} (${u.username})` }))} /></Form.Item>
+            <Form.Item name="name" label="职员姓名" rules={[{ required: true }]}><Input /></Form.Item>
+            <Form.Item name="empNo" label="工号（留空按规则自动生成）"><Input placeholder={ruleQ.data?.preview ?? '自动生成'} /></Form.Item>
+            <Form.Item name="orgId" label="主组织"><Select allowClear options={orgs.map((o) => ({ value: o.id, label: o.name }))} /></Form.Item>
+            <Form.Item name="deptId" label="主部门"><Select allowClear options={depts.map((d) => ({ value: d.id, label: d.name }))} /></Form.Item>
+            <Form.Item name="positionId" label="主岗位"><Select allowClear options={(posQ.data ?? []).map((p) => ({ value: p.id, label: `${p.name} (${p.grade})` }))} /></Form.Item>
+            <Form.Item name="extraDeptIds" label="兼职部门"><Select mode="multiple" options={depts.map((d) => ({ value: d.id, label: d.name }))} /></Form.Item>
+            <Form.Item name="hireDate" label="入职日期"><Input placeholder="2026-01-01" /></Form.Item>
+            <Form.Item name="leaveDate" label="离职日期"><Input placeholder="在职留空" /></Form.Item>
+          </div>
+          <Form.Item name="bio" label="个人介绍"><Input.TextArea rows={2} /></Form.Item>
+
+          <Divider plain>就业经历列表（含备注）</Divider>
+          <Form.List name="workExperiences">
+            {(fields, { add, remove }) => (
+              <>
+                {fields.map((f) => (
+                  <div key={f.key} className="tq-subcard">
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '0 8px' }}>
+                      <Form.Item {...f} name={[f.name, 'company']} label="公司名称"><Input /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'title']} label="职位"><Input /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'startDate']} label="开始时间"><Input placeholder="2022-01" /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'endDate']} label="结束时间"><Input placeholder="至今" /></Form.Item>
+                    </div>
+                    <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                      <Form.Item {...f} name={[f.name, 'note']} label="备注" style={{ marginBottom: 0, width: 560 }}><Input /></Form.Item>
+                      <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(f.name)}>移除</Button>
+                    </Space>
+                  </div>
+                ))}
+                <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ company: '', title: '', attachments: [] })}>添加就业经历</Button>
+              </>
+            )}
+          </Form.List>
+
+          <Divider plain>学习经历列表（含备注）</Divider>
+          <Form.List name="educationExperiences">
+            {(fields, { add, remove }) => (
+              <>
+                {fields.map((f) => (
+                  <div key={f.key} className="tq-subcard">
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '0 8px' }}>
+                      <Form.Item {...f} name={[f.name, 'school']} label="毕业院校"><Input /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'major']} label="专业"><Input /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'degree']} label="学历"><Input placeholder="本科 / 硕士" /></Form.Item>
+                      <Form.Item {...f} name={[f.name, 'endDate']} label="毕业时间"><Input placeholder="2020-06" /></Form.Item>
+                    </div>
+                    <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                      <Form.Item {...f} name={[f.name, 'note']} label="备注" style={{ marginBottom: 0, width: 560 }}><Input /></Form.Item>
+                      <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(f.name)}>移除</Button>
+                    </Space>
+                  </div>
+                ))}
+                <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ school: '', major: '', attachments: [] })}>添加学习经历</Button>
+              </>
+            )}
+          </Form.List>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={`角色绑定 · ${roleModalStaff?.name ?? ''}`}
+        open={Boolean(roleModalStaff)}
+        onCancel={() => setRoleModalStaff(null)}
+        onOk={() => roleModalStaff && bindRolesMut.mutate({ id: roleModalStaff.id, roleIds: selectedRoleIds })}
+        confirmLoading={bindRolesMut.isPending}
+      >
+        <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
+          请选择要为该职员绑定的角色（服务端将自动校验互斥角色约束与租户可见边界）。
+        </Typography.Paragraph>
+        <Checkbox.Group
+          value={selectedRoleIds}
+          onChange={(vals) => setSelectedRoleIds(vals as number[])}
+          style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+        >
+          {(rolesQ.data ?? []).map((r) => (
+            <Checkbox key={r.id} value={r.id}>
+              <strong>{r.name}</strong> <span className="tq-mono" style={{ color: '#64748B' }}>({r.code})</span>
+            </Checkbox>
+          ))}
+        </Checkbox.Group>
+      </Modal>
+
+      <Modal title="工号生成规则设置" open={ruleOpen} onCancel={() => setRuleOpen(false)} onOk={() => void ruleForm.submit()} confirmLoading={saveRuleMut.isPending}>
+        <Form form={ruleForm} layout="vertical" onFinish={(v) => saveRuleMut.mutate(v)}>
+          <Form.Item name="prefix" label="前缀" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="dateFormat" label="日期段">
+            <Select options={[{ value: 'NONE', label: '无日期' }, { value: 'YYYY', label: '年份 (YYYY)' }, { value: 'YYYYMM', label: '年月 (YYYYMM)' }, { value: 'YYYYMMDD', label: '年月日 (YYYYMMDD)' }]} />
+          </Form.Item>
+          <Space style={{ width: '100%' }}>
+            <Form.Item name="seqLength" label="流水号位数"><InputNumber min={2} max={8} /></Form.Item>
+            <Form.Item name="nextSeq" label="下一个序号"><InputNumber min={1} /></Form.Item>
+          </Space>
+        </Form>
+      </Modal>
+    </div>
+  )
+}

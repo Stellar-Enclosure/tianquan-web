@@ -1,0 +1,10 @@
+include:
+  - project: stellar-enclosure/foundation/ci-templates
+    ref: "3191fc4264dd38a706c9a190239c43192d88644a"
+    file: /templates/spa-web.yml
+
+variables:
+  STELLAR_CI_TEMPLATE_REF: "3191fc4264dd38a706c9a190239c43192d88644a"
+  STELLAR_IMAGE: "tianquan-web"
+  STELLAR_REQUIRE_PERMISSION_BUILD: "false"
+  VITE_BASE_PATH: "/tianquan/"
