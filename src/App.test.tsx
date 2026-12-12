@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
 import { TianquanAuthProvider } from './api/tianquanClient'
@@ -173,9 +173,21 @@ describe('Tianquan unified App entry', () => {
     expect(container.querySelector('.tq-inline-btn-row')).not.toBeNull()
   })
 
-  it('renders TenantsPage with single-value columns, tenant admin binding action, and visible bottom pagination', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+  it('renders TenantsPage with single-value columns, app subscription validity modal, tenant admin binding action, and visible bottom pagination', async () => {
+    let savedAppsBody: Record<string, unknown> | null = null
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes('/tenants/2/apps') && init?.method === 'PUT') {
+        savedAppsBody = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
+        return new Response(
+          JSON.stringify({
+            success: true,
+            code: 200,
+            data: { cascadedRoles: [], routeSyncMessage: '已同步' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
       if (url.includes('/tenants/page')) {
         return new Response(
           JSON.stringify({
@@ -189,7 +201,34 @@ describe('Tianquan unified App entry', () => {
                   name: '测试企业一 (test1)',
                   subdomain: 'test1',
                   domain: 'test1.stellar.k8s.internal.egon.top',
-                  subscribedApps: ['tianquan', 'tianshu', 'yuheng'],
+                  subscribedApps: ['tianquan', 'tianshu'],
+                  configuredApps: ['tianquan', 'tianshu', 'yuheng'],
+                  appSubscriptions: [
+                    {
+                      appCode: 'tianquan',
+                      appName: '天权 · 身份与权限治理',
+                      effectiveFrom: '2026-01-01T00:00:00Z',
+                      effectiveTo: null,
+                      updatedAt: '2026-12-12T01:00:00Z',
+                      validityStatus: 'ACTIVE',
+                    },
+                    {
+                      appCode: 'tianshu',
+                      appName: '天枢 · 配置与注册中心',
+                      effectiveFrom: '2026-01-01T00:00:00Z',
+                      effectiveTo: '2027-12-31T23:59:59Z',
+                      updatedAt: '2026-12-12T02:00:00Z',
+                      validityStatus: 'ACTIVE',
+                    },
+                    {
+                      appCode: 'yuheng',
+                      appName: '玉衡 · API 网关',
+                      effectiveFrom: '2026-01-01T00:00:00Z',
+                      effectiveTo: '2026-06-01T00:00:00Z',
+                      updatedAt: '2026-12-12T03:00:00Z',
+                      validityStatus: 'EXPIRED',
+                    },
+                  ],
                   adminUsers: [
                     {
                       userId: 1002,
@@ -231,10 +270,21 @@ describe('Tianquan unified App entry', () => {
         )
       }
       if (url.includes('/catalog/apps')) {
-        return new Response(JSON.stringify({ success: true, code: 200, data: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
+        return new Response(
+          JSON.stringify({
+            success: true,
+            code: 200,
+            data: [
+              { appCode: 'tianquan', appName: '天权 · 身份与权限治理', domain: 'ziwei', defaultPath: '/iam/staffs', status: 'ACTIVE', menus: [] },
+              { appCode: 'tianshu', appName: '天枢 · 配置与注册中心', domain: 'ziwei', defaultPath: '/registry', status: 'ACTIVE', menus: [] },
+              { appCode: 'yuheng', appName: '玉衡 · API 网关', domain: 'ziwei', defaultPath: '/dashboard', status: 'ACTIVE', menus: [] },
+            ],
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        )
       }
       return new Response(JSON.stringify({ success: true, code: 200, data: [] }), { status: 200 })
     })
@@ -250,7 +300,29 @@ describe('Tianquan unified App entry', () => {
 
     expect(await screen.findByText('test1 管理员 (tenant-admin)')).toBeInTheDocument()
     expect(screen.getAllByText('租户管理员').length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: /绑定管理员/ })).toBeInTheDocument()
+    expect(screen.getByText('绑定管理员')).toBeInTheDocument()
+    expect(screen.getByText('+1')).toBeInTheDocument()
     expect(container.querySelector('[data-region="pagination"] .ant-pagination')).not.toBeNull()
+
+    // Open app validity configuration modal
+    fireEvent.click(screen.getByText('开通应用'))
+    expect(await screen.findByText(/开通应用及有效期配置/)).toBeInTheDocument()
+    expect(screen.getByText('生效时间')).toBeInTheDocument()
+    expect(screen.getByText('失效时间（留空为长期有效）')).toBeInTheDocument()
+    expect(screen.getByText('编辑时间')).toBeInTheDocument()
+    expect(screen.getByText('已过期')).toBeInTheDocument()
+    expect(screen.getByText(formatLocalDateTime('2026-12-12T01:00:00Z'))).toBeInTheDocument()
+
+    // Batch set 1 year validity and save
+    fireEvent.click(screen.getByText('批量设为 1 年'))
+    fireEvent.click(screen.getByText('保存配置'))
+
+    await waitFor(() => {
+      expect(savedAppsBody).not.toBeNull()
+    })
+    const subs = (savedAppsBody as unknown as { appSubscriptions: Array<{ appCode: string; effectiveFrom: string; effectiveTo: string | null }> })
+      .appSubscriptions
+    expect(subs.map((s) => s.appCode)).toEqual(['tianquan', 'tianshu', 'yuheng'])
+    expect(subs.every((s) => Boolean(s.effectiveFrom) && Boolean(s.effectiveTo))).toBe(true)
   })
 })

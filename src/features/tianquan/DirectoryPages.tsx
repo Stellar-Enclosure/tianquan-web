@@ -17,6 +17,7 @@ import {
   Button,
   Card,
   Checkbox,
+  DatePicker,
   Divider,
   Flex,
   Form,
@@ -28,11 +29,13 @@ import {
   Space,
   Splitter,
   Switch,
+  Table,
   Tag,
   Tooltip,
   Typography,
   message,
 } from 'antd'
+import dayjs, { type Dayjs } from 'dayjs'
 import {
   WorkspaceEllipsisText,
   WorkspaceList,
@@ -40,9 +43,10 @@ import {
   WorkspaceTable,
 } from '@stellar-enclosure/stellar-enclosure-web-shared'
 import { useFeatureApi } from '../../api/tianquanClient'
-import { formatLocalDateTime } from '../../utils/dateTime'
+import { formatLocalDateTime, getBrowserTimeZone, parseToDate } from '../../utils/dateTime'
 import { buildPageState, buildTablePagination, usePageState, type PageData } from './usePageQuery'
 import type {
+  AppValidityStatus,
   CatalogApp,
   DeptItem,
   OrgItem,
@@ -50,6 +54,7 @@ import type {
   RegionItem,
   RegionLevelItem,
   TenantAdminUserItem,
+  TenantAppSubscriptionItem,
   TenantGatewayMeta,
   TenantItem,
   UserItem,
@@ -98,6 +103,48 @@ const routeSyncTag = (status?: string, msg?: string, syncedAt?: string | null) =
   )
 }
 
+const APP_VALIDITY_META: Record<AppValidityStatus, { color: string; tagColor: string; label: string }> = {
+  ACTIVE: { color: 'success', tagColor: 'blue', label: '生效中' },
+  PENDING: { color: 'warning', tagColor: 'orange', label: '待生效' },
+  EXPIRED: { color: 'error', tagColor: 'red', label: '已过期' },
+}
+
+interface DraftAppSubscription {
+  appCode: string
+  appName: string
+  enabled: boolean
+  effectiveFrom: Dayjs | null
+  effectiveTo: Dayjs | null
+  originalFromIso: string | null
+  originalToIso: string | null
+  updatedAt?: string
+}
+
+function toDayjsOrNull(raw?: string | null): Dayjs | null {
+  const parsed = parseToDate(raw)
+  return parsed ? dayjs(parsed) : null
+}
+
+function sameSecondDayjs(a: Dayjs | null, iso: string | null): boolean {
+  const b = toDayjsOrNull(iso)
+  if (!a && !b) return true
+  if (!a || !b) return false
+  return Math.floor(a.valueOf() / 1000) === Math.floor(b.valueOf() / 1000)
+}
+
+function computeDraftValidityStatus(draft: DraftAppSubscription, nowMs: number): AppValidityStatus | 'INVALID' | 'DISABLED' {
+  if (!draft.enabled) return 'DISABLED'
+  if (!draft.effectiveFrom) return 'INVALID'
+  const fromMs = draft.effectiveFrom.valueOf()
+  if (draft.effectiveTo) {
+    const toMs = draft.effectiveTo.valueOf()
+    if (toMs <= fromMs) return 'INVALID'
+    if (nowMs > toMs) return 'EXPIRED'
+  }
+  if (nowMs < fromMs) return 'PENDING'
+  return 'ACTIVE'
+}
+
 // ============================================================================
 // 1. 租户管理 (/iam/tenants)
 // ============================================================================
@@ -110,7 +157,7 @@ export function TenantsPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<TenantItem | null>(null)
   const [appsTarget, setAppsTarget] = useState<TenantItem | null>(null)
-  const [selectedApps, setSelectedApps] = useState<string[]>([])
+  const [appDrafts, setAppDrafts] = useState<DraftAppSubscription[]>([])
   const [adminTarget, setAdminTarget] = useState<TenantItem | null>(null)
   const [createNewAdmin, setCreateNewAdmin] = useState(false)
   const [form] = Form.useForm()
@@ -154,19 +201,26 @@ export function TenantsPage() {
   })
 
   const appsMut = useMutation({
-    mutationFn: ({ id, subscribedApps }: { id: number; subscribedApps: string[] }) =>
+    mutationFn: ({
+      id,
+      appSubscriptions,
+    }: {
+      id: number
+      appSubscriptions: Array<{ appCode: string; effectiveFrom: string; effectiveTo: string | null }>
+    }) =>
       api.request<{ cascadedRoles: string[]; routeSyncMessage?: string }>(`/api/v1/tianquan/tenants/${id}/apps`, {
         method: 'PUT',
-        body: { subscribedApps },
+        body: { appSubscriptions },
       }),
     onSuccess: (res) => {
       const cascaded = res?.cascadedRoles ?? []
       const parts = [
-        cascaded.length ? `已更新开通应用并裁剪角色：${cascaded.join('、')}` : '开通应用配置已保存',
+        cascaded.length ? `已更新开通应用及有效期，并裁剪取消开通应用的角色权限：${cascaded.join('、')}` : '开通应用及有效期配置已保存',
         res?.routeSyncMessage || '',
       ].filter(Boolean)
       msg.success(parts.join(' · '))
       setAppsTarget(null)
+      setAppDrafts([])
       void qc.invalidateQueries({ queryKey: ['tq', 'tenants-page'] })
     },
     onError: (e: Error) => msg.error(e.message),
@@ -216,6 +270,87 @@ export function TenantsPage() {
 
   const allApps = useMemo(() => appsQ.data ?? [], [appsQ.data])
   const appNameMap = useMemo(() => new Map(allApps.map((a) => [a.appCode, a.appName])), [allApps])
+  const browserTz = useMemo(() => getBrowserTimeZone(), [])
+
+  const openAppsModal = (tenant: TenantItem) => {
+    const existingByCode = new Map<string, TenantAppSubscriptionItem>()
+    for (const sub of tenant.appSubscriptions ?? []) {
+      existingByCode.set(sub.appCode, sub)
+    }
+    const fallbackEnabled = new Set(tenant.configuredApps ?? tenant.subscribedApps ?? ['tianquan'])
+    fallbackEnabled.add('tianquan')
+    const now = dayjs().startOf('second')
+
+    const catalogList: Array<{ appCode: string; appName: string }> =
+      allApps.length > 0
+        ? allApps.map((a) => ({ appCode: a.appCode, appName: a.appName }))
+        : Array.from(new Set(['tianquan', ...existingByCode.keys(), ...fallbackEnabled])).map((code) => ({
+            appCode: code,
+            appName: existingByCode.get(code)?.appName || code,
+          }))
+
+    const drafts: DraftAppSubscription[] = catalogList.map((app) => {
+      const sub = existingByCode.get(app.appCode)
+      const isEnabled = app.appCode === 'tianquan' || Boolean(sub) || (existingByCode.size === 0 && fallbackEnabled.has(app.appCode))
+      const fromDayjs = sub ? toDayjsOrNull(sub.effectiveFrom) ?? now : isEnabled ? now : null
+      const toDayjs = sub ? toDayjsOrNull(sub.effectiveTo) : null
+      return {
+        appCode: app.appCode,
+        appName: app.appName,
+        enabled: isEnabled,
+        effectiveFrom: fromDayjs,
+        effectiveTo: toDayjs,
+        originalFromIso: sub?.effectiveFrom ?? null,
+        originalToIso: sub?.effectiveTo ?? null,
+        updatedAt: sub?.updatedAt,
+      }
+    })
+    setAppsTarget(tenant)
+    setAppDrafts(drafts)
+  }
+
+  const updateAppDraft = (appCode: string, updater: (prev: DraftAppSubscription) => DraftAppSubscription) => {
+    setAppDrafts((prev) => prev.map((d) => (d.appCode === appCode ? updater(d) : d)))
+  }
+
+  const applyBatchValidity = (years: number | null) => {
+    const now = dayjs().startOf('second')
+    setAppDrafts((prev) =>
+      prev.map((d) => {
+        if (!d.enabled) return d
+        const from = d.effectiveFrom ?? now
+        const base = from.isAfter(now) ? from : now
+        return {
+          ...d,
+          effectiveFrom: from,
+          effectiveTo: years === null ? null : base.add(years, 'year'),
+        }
+      }),
+    )
+  }
+
+  const handleSaveAppsModal = () => {
+    if (!appsTarget) return
+    const enabledList = appDrafts.filter((d) => d.enabled)
+    for (const d of enabledList) {
+      if (!d.effectiveFrom) {
+        msg.error(`请设置应用「${d.appName}」的生效时间`)
+        return
+      }
+      if (d.effectiveTo && !d.effectiveTo.isAfter(d.effectiveFrom)) {
+        msg.error(`应用「${d.appName}」的失效时间必须晚于生效时间`)
+        return
+      }
+    }
+    appsMut.mutate({
+      id: appsTarget.id,
+      appSubscriptions: enabledList.map((d) => ({
+        appCode: d.appCode,
+        effectiveFrom: d.effectiveFrom!.toDate().toISOString(),
+        effectiveTo: d.effectiveTo ? d.effectiveTo.toDate().toISOString() : null,
+      })),
+    })
+  }
 
   return (
     <div className="tq-page">
@@ -271,7 +406,11 @@ export function TenantsPage() {
               onClick={() => {
                 setEditing(null)
                 form.resetFields()
-                form.setFieldsValue({ status: 'ACTIVE', subscribedApps: ['tianquan'] })
+                form.setFieldsValue({
+                  status: 'ACTIVE',
+                  subscribedApps: ['tianquan'],
+                  initialValidityPreset: 'FOREVER',
+                })
                 setModalOpen(true)
               }}
             >
@@ -344,22 +483,73 @@ export function TenantsPage() {
               {
                 title: '已开通应用',
                 dataIndex: 'subscribedApps',
-                width: 220,
-                sortValue: (r) => r.subscribedApps?.length ?? 0,
-                filterValue: (r) => r.subscribedApps ?? [],
-                render: (apps: string[]) => {
-                  const list = apps ?? []
+                width: 240,
+                sortValue: (r) => r.appSubscriptions?.length ?? r.subscribedApps?.length ?? 0,
+                filterValue: (r) =>
+                  (r.appSubscriptions?.length ?? 0) > 0
+                    ? (r.appSubscriptions ?? []).map(
+                        (s) => `${s.appCode} ${s.appName || appNameMap.get(s.appCode) || ''} ${APP_VALIDITY_META[s.validityStatus]?.label ?? ''}`,
+                      )
+                    : (r.subscribedApps ?? []),
+                render: (_apps: string[], r: TenantItem) => {
+                  const subs: TenantAppSubscriptionItem[] =
+                    r.appSubscriptions && r.appSubscriptions.length > 0
+                      ? r.appSubscriptions
+                      : (r.subscribedApps ?? []).map((code) => ({
+                          appCode: code,
+                          appName: appNameMap.get(code) ?? code,
+                          effectiveFrom: '',
+                          effectiveTo: null,
+                          validityStatus: 'ACTIVE',
+                        }))
+                  const activeCount = subs.filter((s) => s.validityStatus === 'ACTIVE').length
                   return (
                     <WorkspaceOverflowTags
                       maxVisible={2}
-                      alwaysShowPopover={list.length > 0}
-                      popoverTitle={`已开通应用 (${list.length})`}
-                      items={list.map((code) => ({
-                        key: code,
-                        label: appNameMap.get(code) ?? code,
-                        detail: `(${code})`,
-                        color: 'blue',
-                      }))}
+                      alwaysShowPopover={subs.length > 0}
+                      popoverTitle={`开通应用及有效期（生效 ${activeCount} / 共 ${subs.length} · ${browserTz}）`}
+                      items={subs.map((s) => {
+                        const meta = APP_VALIDITY_META[s.validityStatus] ?? APP_VALIDITY_META.ACTIVE
+                        const displayName = s.appName || appNameMap.get(s.appCode) || s.appCode
+                        return {
+                          key: s.appCode,
+                          label: s.validityStatus === 'ACTIVE' ? displayName : `${displayName} (${meta.label})`,
+                          detail: `(${s.appCode})`,
+                          color: meta.tagColor,
+                        }
+                      })}
+                      renderPopoverContent={() => (
+                        <div className="tq-popover-list" style={{ minWidth: 380 }}>
+                          {subs.map((s) => {
+                            const meta = APP_VALIDITY_META[s.validityStatus] ?? APP_VALIDITY_META.ACTIVE
+                            const displayName = s.appName || appNameMap.get(s.appCode) || s.appCode
+                            return (
+                              <div
+                                key={s.appCode}
+                                className="tq-popover-row"
+                                style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4 }}
+                              >
+                                <Flex justify="space-between" align="center" gap={8}>
+                                  <Space size={6}>
+                                    <strong>{displayName}</strong>
+                                    <span className="tq-mono" style={{ color: '#64748B' }}>
+                                      {s.appCode}
+                                    </span>
+                                  </Space>
+                                  <Tag color={meta.color} style={{ margin: 0 }}>
+                                    {meta.label}
+                                  </Tag>
+                                </Flex>
+                                <div className="tq-mono" style={{ fontSize: 12, color: '#475569', lineHeight: 1.6 }}>
+                                  <div>生效时间：{s.effectiveFrom ? formatLocalDateTime(s.effectiveFrom) : '已生效'}</div>
+                                  <div>失效时间：{s.effectiveTo ? formatLocalDateTime(s.effectiveTo) : '长期有效'}</div>
+                                  {s.updatedAt && <div>编辑时间：{formatLocalDateTime(s.updatedAt)}</div>}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
                     />
                   )
                 },
@@ -454,10 +644,7 @@ export function TenantsPage() {
                       type="link"
                       size="small"
                       icon={<AppstoreOutlined />}
-                      onClick={() => {
-                        setAppsTarget(r)
-                        setSelectedApps(r.subscribedApps ?? ['tianquan'])
-                      }}
+                      onClick={() => openAppsModal(r)}
                     >
                       开通应用
                     </Button>
@@ -505,7 +692,34 @@ export function TenantsPage() {
         onOk={() => void form.submit()}
         confirmLoading={saveMut.isPending}
       >
-        <Form form={form} layout="vertical" onFinish={(v) => saveMut.mutate(v)}>
+        <Form
+          form={form}
+          layout="vertical"
+          onFinish={(v: Record<string, unknown>) => {
+            if (editing) {
+              saveMut.mutate(v)
+              return
+            }
+            const rawCodes = Array.isArray(v.subscribedApps) ? (v.subscribedApps as string[]) : ['tianquan']
+            const codes = Array.from(new Set(['tianquan', ...rawCodes]))
+            const preset = String(v.initialValidityPreset || 'FOREVER')
+            const now = dayjs().startOf('second')
+            const toIso =
+              preset === '1Y'
+                ? now.add(1, 'year').toDate().toISOString()
+                : preset === '3Y'
+                  ? now.add(3, 'year').toDate().toISOString()
+                  : null
+            const payload: Record<string, unknown> = { ...v }
+            delete payload.initialValidityPreset
+            payload.appSubscriptions = codes.map((appCode) => ({
+              appCode,
+              effectiveFrom: now.toDate().toISOString(),
+              effectiveTo: toIso,
+            }))
+            saveMut.mutate(payload)
+          }}
+        >
           <Form.Item name="name" label="租户名称" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
@@ -549,21 +763,53 @@ export function TenantsPage() {
             </Form.Item>
           </Space>
           {!editing && (
-            <Form.Item name="adminUserIds" label="绑定初始租户管理员账号（可选，创建后也可随时绑定或新建）">
-              <Select
-                mode="multiple"
-                allowClear
-                showSearch
-                optionFilterProp="label"
-                placeholder="选择已有全局用户作为租户管理员"
-                options={(usersQ.data ?? [])
-                  .filter((u) => u.status === 'ACTIVE')
-                  .map((u) => ({
-                    value: u.id,
-                    label: `${u.realName} (${u.username})`,
-                  }))}
-              />
-            </Form.Item>
+            <>
+              <Space style={{ width: '100%' }} size={12} align="start">
+                <Form.Item name="subscribedApps" label="初始开通应用（天权默认必选）" style={{ flex: 2 }}>
+                  <Select
+                    mode="multiple"
+                    placeholder="选择需要开通的应用"
+                    onChange={(vals: string[]) => {
+                      if (!vals.includes('tianquan')) {
+                        form.setFieldValue('subscribedApps', ['tianquan', ...vals])
+                      }
+                    }}
+                    options={(allApps.length > 0
+                      ? allApps
+                      : [{ appCode: 'tianquan', appName: '天权 · 身份与权限治理', domain: 'ziwei', defaultPath: '/iam/staffs', status: 'ACTIVE', menus: [] }]
+                    ).map((a) => ({
+                      value: a.appCode,
+                      label: `${a.appName} (${a.appCode})`,
+                      disabled: a.appCode === 'tianquan',
+                    }))}
+                  />
+                </Form.Item>
+                <Form.Item name="initialValidityPreset" label="初始有效期（创建后可逐应用调整）" style={{ flex: 1 }}>
+                  <Select
+                    options={[
+                      { value: 'FOREVER', label: '长期有效' },
+                      { value: '1Y', label: '自当前起 1 年' },
+                      { value: '3Y', label: '自当前起 3 年' },
+                    ]}
+                  />
+                </Form.Item>
+              </Space>
+              <Form.Item name="adminUserIds" label="绑定初始租户管理员账号（可选，创建后也可随时绑定或新建）">
+                <Select
+                  mode="multiple"
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="选择已有全局用户作为租户管理员"
+                  options={(usersQ.data ?? [])
+                    .filter((u) => u.status === 'ACTIVE')
+                    .map((u) => ({
+                      value: u.id,
+                      label: `${u.realName} (${u.username})`,
+                    }))}
+                />
+              </Form.Item>
+            </>
           )}
           <Form.Item name="status" label="状态">
             <Select options={[...STATUS_FILTER_OPTIONS]} />
@@ -687,28 +933,214 @@ export function TenantsPage() {
       </Modal>
 
       <Modal
-        title={`开通应用配置 · ${appsTarget?.name ?? ''}`}
+        title={`开通应用及有效期配置 · ${appsTarget?.name ?? ''}`}
         open={Boolean(appsTarget)}
-        onCancel={() => setAppsTarget(null)}
-        onOk={() => appsTarget && appsMut.mutate({ id: appsTarget.id, subscribedApps: selectedApps })}
+        width={960}
+        onCancel={() => {
+          setAppsTarget(null)
+          setAppDrafts([])
+        }}
+        onOk={handleSaveAppsModal}
+        okText="保存配置"
         confirmLoading={appsMut.isPending}
       >
-        <div style={{ marginBottom: 12 }}>
-          <Button size="small" onClick={() => setSelectedApps(allApps.map((a) => a.appCode))}>
-            全选全部应用 ({allApps.length})
-          </Button>
-        </div>
-        <Checkbox.Group
-          value={selectedApps}
-          onChange={(vals) => setSelectedApps(Array.from(new Set(['tianquan', ...(vals as string[])])))}
-          style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}
-        >
-          {allApps.map((a) => (
-            <Checkbox key={a.appCode} value={a.appCode} disabled={a.appCode === 'tianquan'}>
-              {a.appName}
-            </Checkbox>
-          ))}
-        </Checkbox.Group>
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          title="未到生效时间或已过失效时间的应用将自动暂停工作台入口与运行时权限（保留该租户已配置的角色权限，续期后自动恢复）；仅取消勾选“开通”时才会级联裁剪关联角色权限。"
+        />
+        <Flex justify="space-between" align="center" wrap gap={8} style={{ marginBottom: 12 }}>
+          <Space wrap size={8}>
+            <Button
+              size="small"
+              onClick={() => {
+                const now = dayjs().startOf('second')
+                setAppDrafts((prev) =>
+                  prev.map((d) => ({
+                    ...d,
+                    enabled: true,
+                    effectiveFrom: d.effectiveFrom ?? now,
+                  })),
+                )
+              }}
+            >
+              全选全部应用 ({appDrafts.length})
+            </Button>
+            <Divider type="vertical" />
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              已勾选应用批量填充有效期：
+            </Typography.Text>
+            <Button size="small" onClick={() => applyBatchValidity(1)}>
+              批量设为 1 年
+            </Button>
+            <Button size="small" onClick={() => applyBatchValidity(3)}>
+              批量设为 3 年
+            </Button>
+            <Button size="small" onClick={() => applyBatchValidity(null)}>
+              批量设为长期有效
+            </Button>
+          </Space>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            当前时区：{browserTz}
+          </Typography.Text>
+        </Flex>
+
+        <Table<DraftAppSubscription>
+          rowKey="appCode"
+          size="small"
+          pagination={false}
+          dataSource={appDrafts}
+          columns={[
+            {
+              title: '开通',
+              dataIndex: 'enabled',
+              width: 62,
+              align: 'center',
+              render: (_: boolean, d: DraftAppSubscription) => (
+                <Checkbox
+                  checked={d.enabled}
+                  disabled={d.appCode === 'tianquan'}
+                  aria-label={`开通 ${d.appName}`}
+                  onChange={(e) => {
+                    const checked = e.target.checked
+                    const now = dayjs().startOf('second')
+                    updateAppDraft(d.appCode, (prev) => ({
+                      ...prev,
+                      enabled: d.appCode === 'tianquan' ? true : checked,
+                      effectiveFrom: checked ? prev.effectiveFrom ?? now : prev.effectiveFrom,
+                    }))
+                  }}
+                />
+              ),
+            },
+            {
+              title: '应用名称 / 编码',
+              dataIndex: 'appName',
+              width: 210,
+              render: (_: string, d: DraftAppSubscription) => (
+                <Space size={6} wrap={false}>
+                  <span style={{ fontWeight: d.enabled ? 600 : 400, color: d.enabled ? undefined : '#94A3B8' }}>
+                    {d.appName}
+                  </span>
+                  <Tag style={{ margin: 0 }} className="tq-mono">
+                    {d.appCode}
+                  </Tag>
+                </Space>
+              ),
+            },
+            {
+              title: '效期状态',
+              key: 'validityStatus',
+              width: 92,
+              render: (_: unknown, d: DraftAppSubscription) => {
+                const st = computeDraftValidityStatus(d, Date.now())
+                if (st === 'DISABLED') {
+                  return <Tag style={{ margin: 0 }}>未开通</Tag>
+                }
+                if (st === 'INVALID') {
+                  return (
+                    <Tag color="error" style={{ margin: 0 }}>
+                      时间无效
+                    </Tag>
+                  )
+                }
+                const meta = APP_VALIDITY_META[st]
+                return (
+                  <Tag color={meta.color} style={{ margin: 0 }}>
+                    {meta.label}
+                  </Tag>
+                )
+              },
+            },
+            {
+              title: '生效时间',
+              key: 'effectiveFrom',
+              width: 205,
+              render: (_: unknown, d: DraftAppSubscription) =>
+                d.enabled ? (
+                  <DatePicker
+                    size="small"
+                    showTime
+                    allowClear={false}
+                    format="YYYY-MM-DD HH:mm:ss"
+                    style={{ width: '100%' }}
+                    value={d.effectiveFrom}
+                    placeholder="选择生效时间"
+                    onChange={(val) =>
+                      updateAppDraft(d.appCode, (prev) => ({
+                        ...prev,
+                        effectiveFrom: val,
+                      }))
+                    }
+                  />
+                ) : (
+                  <Typography.Text type="secondary">—</Typography.Text>
+                ),
+            },
+            {
+              title: '失效时间（留空为长期有效）',
+              key: 'effectiveTo',
+              width: 225,
+              render: (_: unknown, d: DraftAppSubscription) =>
+                d.enabled ? (
+                  <DatePicker
+                    size="small"
+                    showTime
+                    allowClear
+                    format="YYYY-MM-DD HH:mm:ss"
+                    style={{ width: '100%' }}
+                    value={d.effectiveTo}
+                    placeholder="长期有效（留空永不过期）"
+                    presets={[
+                      { label: '自当前起 30 天', value: () => dayjs().startOf('second').add(30, 'day') },
+                      { label: '自当前起半年', value: () => dayjs().startOf('second').add(6, 'month') },
+                      { label: '自当前起 1 年', value: () => dayjs().startOf('second').add(1, 'year') },
+                      { label: '自当前起 3 年', value: () => dayjs().startOf('second').add(3, 'year') },
+                    ]}
+                    onChange={(val) =>
+                      updateAppDraft(d.appCode, (prev) => ({
+                        ...prev,
+                        effectiveTo: val ?? null,
+                      }))
+                    }
+                  />
+                ) : (
+                  <Typography.Text type="secondary">—</Typography.Text>
+                ),
+            },
+            {
+              title: '编辑时间',
+              key: 'updatedAt',
+              width: 165,
+              render: (_: unknown, d: DraftAppSubscription) => {
+                if (!d.enabled) {
+                  return <Typography.Text type="secondary">—</Typography.Text>
+                }
+                const modified =
+                  !d.originalFromIso ||
+                  !sameSecondDayjs(d.effectiveFrom, d.originalFromIso) ||
+                  !sameSecondDayjs(d.effectiveTo, d.originalToIso)
+                if (!d.updatedAt) {
+                  return <Tag color="processing" style={{ margin: 0 }}>新增待保存</Tag>
+                }
+                return (
+                  <Tooltip
+                    title={
+                      modified
+                        ? `上次编辑：${formatLocalDateTime(d.updatedAt)}（本次已修改，保存后自动更新编辑时间）`
+                        : `最近编辑时间：${formatLocalDateTime(d.updatedAt)}`
+                    }
+                  >
+                    <span className="tq-mono" style={{ fontSize: 12, color: modified ? '#D97706' : '#475569' }}>
+                      {formatLocalDateTime(d.updatedAt)}
+                    </span>
+                  </Tooltip>
+                )
+              },
+            },
+          ]}
+        />
       </Modal>
     </div>
   )

@@ -79,6 +79,18 @@ export interface TenantAdminUserItem {
   superAdmin?: boolean
 }
 
+export type AppValidityStatus = 'ACTIVE' | 'PENDING' | 'EXPIRED'
+
+export interface TenantAppSubscriptionItem {
+  appCode: string
+  appName?: string
+  effectiveFrom: string
+  effectiveTo?: string | null
+  createdAt?: string
+  updatedAt?: string
+  validityStatus: AppValidityStatus
+}
+
 export interface TenantItem {
   id: number
   code: string
@@ -87,6 +99,8 @@ export interface TenantItem {
   domain: string
   baseDomain?: string
   subscribedApps: string[]
+  configuredApps?: string[]
+  appSubscriptions?: TenantAppSubscriptionItem[]
   adminUsers?: TenantAdminUserItem[]
   contactName: string
   contactPhone: string
