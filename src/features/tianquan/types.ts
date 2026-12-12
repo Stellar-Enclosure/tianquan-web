@@ -91,6 +91,23 @@ export interface TenantAppSubscriptionItem {
   validityStatus: AppValidityStatus
 }
 
+export interface TenantBootstrapEventItem {
+  id: number
+  eventId: string
+  tenantId: number
+  tenantCode: string
+  tenantName: string
+  triggerSource: 'BIND_ADMIN' | 'MANUAL_RETRY' | string
+  exchangeName: string
+  subscribedApps: string[]
+  adminUsers: TenantAdminUserItem[]
+  payload: Record<string, unknown>
+  publishStatus: string
+  publishMessage: string
+  publishedAt?: string | null
+  createdAt?: string
+}
+
 export interface TenantItem {
   id: number
   code: string
@@ -108,6 +125,12 @@ export interface TenantItem {
   routeSyncStatus?: string
   routeSyncMessage?: string
   routeSyncedAt?: string | null
+  bootstrapStatus?: string
+  bootstrapEventId?: string | null
+  bootstrapTriggerSource?: string | null
+  bootstrapExchange?: string
+  bootstrapMessage?: string
+  bootstrapAt?: string | null
   note: string
 }
 
@@ -116,6 +139,30 @@ export interface TenantGatewayMeta {
   namespace: string
   gatewayName: string
   baseDomain: string
+  rabbitmqEnabled?: boolean
+  bootstrapExchange?: string
+}
+
+export type AnnouncementCategory = 'NOTICE' | 'SYSTEM' | 'POLICY' | 'ACTIVITY'
+export type AnnouncementPriority = 'NORMAL' | 'IMPORTANT' | 'URGENT'
+export type AnnouncementStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
+
+export interface AnnouncementItem {
+  id: number
+  tenantId: number
+  title: string
+  category: AnnouncementCategory
+  priority: AnnouncementPriority
+  pinned: boolean
+  summary: string
+  content: string
+  status: AnnouncementStatus
+  effectiveStatus?: string
+  publisherName: string
+  publishTime?: string | null
+  expireTime?: string | null
+  createdAt?: string
+  updatedAt?: string
 }
 
 export interface RegionLevelItem {

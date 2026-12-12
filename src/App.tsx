@@ -14,6 +14,7 @@ import {
   KeyOutlined,
   LaptopOutlined,
   LogoutOutlined,
+  NotificationOutlined,
   SafetyCertificateOutlined,
   SecurityScanOutlined,
   SolutionOutlined,
@@ -53,6 +54,7 @@ import {
   SessionsPage,
   SigningKeysPage,
 } from './features/tianquan/OAuthAndLogPages'
+import { AnnouncementsPage } from './features/tianquan/AnnouncementsPage'
 import './features/tianquan/unified.css'
 
 const LOCALE_STORAGE_KEY = 'stellar.portal.tianshu.locale'
@@ -91,27 +93,28 @@ interface PageEntry {
 }
 
 const PAGES: readonly PageEntry[] = [
-  { key: 'tenants', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '租户管理', labelEn: 'Tenants', path: '/iam/tenants', superOnly: true, icon: <BankOutlined />, element: <TenantsPage /> },
-  { key: 'regions', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '监管区划', labelEn: 'Regions', path: '/iam/regions', icon: <EnvironmentOutlined />, element: <RegionsPage /> },
-  { key: 'organizations', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '组织管理', labelEn: 'Organizations', path: '/iam/organizations', icon: <ApartmentOutlined />, element: <OrganizationsPage /> },
-  { key: 'departments', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '部门管理', labelEn: 'Departments', path: '/iam/departments', icon: <ClusterOutlined />, element: <DepartmentsPage /> },
-  { key: 'positions', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '岗位管理', labelEn: 'Positions', path: '/iam/positions', icon: <SolutionOutlined />, element: <PositionsPage /> },
-  { key: 'staffs', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '职员管理', labelEn: 'Staff', path: '/iam/staffs', icon: <IdcardOutlined />, element: <StaffsPage /> },
-  { key: 'users', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '用户管理', labelEn: 'Users', path: '/iam/users', icon: <UserOutlined />, element: <UsersPage /> },
+  { key: 'tenants', groupKey: 'org-users', groupZh: '组织与用户', groupEn: 'Organization & Users', labelZh: '租户管理', labelEn: 'Tenants', path: '/iam/tenants', superOnly: true, icon: <BankOutlined />, element: <TenantsPage /> },
+  { key: 'regions', groupKey: 'org-users', groupZh: '组织与用户', groupEn: 'Organization & Users', labelZh: '监管区划', labelEn: 'Regions', path: '/iam/regions', icon: <EnvironmentOutlined />, element: <RegionsPage /> },
+  { key: 'organizations', groupKey: 'org-users', groupZh: '组织与用户', groupEn: 'Organization & Users', labelZh: '组织管理', labelEn: 'Organizations', path: '/iam/organizations', icon: <ApartmentOutlined />, element: <OrganizationsPage /> },
+  { key: 'departments', groupKey: 'org-users', groupZh: '组织与用户', groupEn: 'Organization & Users', labelZh: '部门管理', labelEn: 'Departments', path: '/iam/departments', icon: <ClusterOutlined />, element: <DepartmentsPage /> },
+  { key: 'positions', groupKey: 'org-users', groupZh: '组织与用户', groupEn: 'Organization & Users', labelZh: '岗位管理', labelEn: 'Positions', path: '/iam/positions', icon: <SolutionOutlined />, element: <PositionsPage /> },
+  { key: 'staffs', groupKey: 'org-users', groupZh: '组织与用户', groupEn: 'Organization & Users', labelZh: '职员管理', labelEn: 'Staff', path: '/iam/staffs', icon: <IdcardOutlined />, element: <StaffsPage /> },
+  { key: 'users', groupKey: 'org-users', groupZh: '组织与用户', groupEn: 'Organization & Users', labelZh: '用户管理', labelEn: 'Users', path: '/iam/users', icon: <UserOutlined />, element: <UsersPage /> },
   { key: 'roles', groupKey: 'authorization', groupZh: '授权', groupEn: 'Authorization', labelZh: '角色与权限', labelEn: 'Roles & Grants', path: '/iam/roles', icon: <SafetyCertificateOutlined />, element: <RolesAndGrantsPage /> },
   { key: 'catalog', groupKey: 'authorization', groupZh: '授权', groupEn: 'Authorization', labelZh: '资源目录', labelEn: 'Resource Catalog', path: '/iam/catalog/apps', superOnly: true, icon: <AppstoreOutlined />, element: <UnifiedResourceCatalogPage /> },
   { key: 'oauth-clients', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: 'OAuth 客户端', labelEn: 'OAuth Clients', path: '/iam/oauth/clients', icon: <KeyOutlined />, element: <OAuthClientsPage /> },
   { key: 'oauth-servers', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '资源服务器', labelEn: 'Resource Servers', path: '/iam/oauth/resource-servers', superOnly: true, icon: <SecurityScanOutlined />, element: <ResourceServersPage /> },
   { key: 'sessions', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '登录设备与会话', labelEn: 'Sessions', path: '/iam/security/sessions', icon: <LaptopOutlined />, element: <SessionsPage /> },
   { key: 'keys', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '签名密钥', labelEn: 'Signing Keys', path: '/iam/security/keys', superOnly: true, icon: <KeyOutlined />, element: <SigningKeysPage /> },
-  { key: 'oplogs', groupKey: 'audit', groupZh: '日志', groupEn: 'Logs', labelZh: '操作日志', labelEn: 'Operation Logs', path: '/iam/operation-logs', icon: <AuditOutlined />, element: <OperationLogsPage /> },
+  { key: 'oplogs', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '操作日志', labelEn: 'Operation Logs', path: '/iam/operation-logs', icon: <AuditOutlined />, element: <OperationLogsPage /> },
+  { key: 'announcements', groupKey: 'announcements', groupZh: '企业公告', groupEn: 'Announcements', labelZh: '公告管理', labelEn: 'Announcements', path: '/iam/announcements', icon: <NotificationOutlined />, element: <AnnouncementsPage /> },
 ]
 
 const GROUP_META: readonly { key: string; labelZh: string; labelEn: string; icon: ReactNode }[] = [
-  { key: 'directory', labelZh: '目录', labelEn: 'Directory', icon: <TeamOutlined /> },
+  { key: 'org-users', labelZh: '组织与用户', labelEn: 'Organization & Users', icon: <TeamOutlined /> },
   { key: 'authorization', labelZh: '授权', labelEn: 'Authorization', icon: <SafetyCertificateOutlined /> },
   { key: 'security', labelZh: '身份与安全', labelEn: 'Identity & Security', icon: <SecurityScanOutlined /> },
-  { key: 'audit', labelZh: '日志', labelEn: 'Logs', icon: <AuditOutlined /> },
+  { key: 'announcements', labelZh: '企业公告', labelEn: 'Announcements', icon: <NotificationOutlined /> },
 ]
 
 interface WujieProps {

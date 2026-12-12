@@ -10,6 +10,7 @@ import {
   EnvironmentOutlined,
   PlusOutlined,
   SettingOutlined,
+  ThunderboltOutlined,
   UserSwitchOutlined,
 } from '@ant-design/icons'
 import {
@@ -55,6 +56,7 @@ import type {
   RegionLevelItem,
   TenantAdminUserItem,
   TenantAppSubscriptionItem,
+  TenantBootstrapEventItem,
   TenantGatewayMeta,
   TenantItem,
   UserItem,
@@ -83,6 +85,46 @@ const statusTag = (s: string) =>
       已停用
     </Tag>
   )
+
+const BOOTSTRAP_STATUS_OPTIONS = [
+  { label: '已广播 MQ', value: 'PUBLISHED' },
+  { label: '待初始化', value: 'NOT_TRIGGERED' },
+  { label: '本地落库', value: 'SKIPPED' },
+  { label: '广播失败', value: 'FAILED' },
+] as const
+
+const bootstrapStatusTag = (tenant: TenantItem, onClick: () => void) => {
+  const map: Record<string, { color: string; label: string }> = {
+    PUBLISHED: { color: 'success', label: '已广播 MQ' },
+    NOT_TRIGGERED: { color: 'default', label: '待初始化' },
+    SKIPPED: { color: 'processing', label: '本地已记录' },
+    FAILED: { color: 'error', label: '广播失败' },
+    PENDING: { color: 'warning', label: '投递中' },
+  }
+  const st = tenant.bootstrapStatus || 'NOT_TRIGGERED'
+  const info = map[st] ?? { color: 'default', label: st }
+  const srcLabel =
+    tenant.bootstrapTriggerSource === 'BIND_ADMIN'
+      ? '绑定管理员自动触发'
+      : tenant.bootstrapTriggerSource === 'MANUAL_RETRY'
+        ? '手动重发'
+        : ''
+  const tip = [
+    tenant.bootstrapMessage,
+    srcLabel ? `来源: ${srcLabel}` : '',
+    tenant.bootstrapAt ? `最近广播: ${formatLocalDateTime(tenant.bootstrapAt)}` : '',
+    '点击查看广播记录',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <Tooltip title={tip}>
+      <Tag color={info.color} style={{ cursor: 'pointer', margin: 0 }} onClick={onClick}>
+        {info.label}
+      </Tag>
+    </Tooltip>
+  )
+}
 
 const routeSyncTag = (status?: string, msg?: string, syncedAt?: string | null) => {
   const map: Record<string, { color: string; label: string }> = {
@@ -160,6 +202,7 @@ export function TenantsPage() {
   const [appDrafts, setAppDrafts] = useState<DraftAppSubscription[]>([])
   const [adminTarget, setAdminTarget] = useState<TenantItem | null>(null)
   const [createNewAdmin, setCreateNewAdmin] = useState(false)
+  const [bootstrapLogTarget, setBootstrapLogTarget] = useState<TenantItem | null>(null)
   const [form] = Form.useForm()
   const [adminForm] = Form.useForm()
 
@@ -182,6 +225,15 @@ export function TenantsPage() {
     queryKey: ['tq', 'users-all'],
     enabled: Boolean(adminTarget) || modalOpen,
     queryFn: () => api.request<UserItem[]>('/api/v1/tianquan/users'),
+  })
+
+  const bootstrapEventsQ = useQuery({
+    queryKey: ['tq', 'tenant-bootstrap-events', bootstrapLogTarget?.id],
+    enabled: Boolean(bootstrapLogTarget),
+    queryFn: () =>
+      api.request<TenantBootstrapEventItem[]>(
+        `/api/v1/tianquan/tenants/${bootstrapLogTarget!.id}/bootstrap-events`,
+      ),
   })
 
   const baseDomain = gatewayMetaQ.data?.baseDomain || 'stellar.k8s.internal.egon.top'
@@ -250,11 +302,30 @@ export function TenantsPage() {
       }),
     onSuccess: (res) => {
       const count = res?.adminUsers?.length ?? 0
-      msg.success(`已保存租户管理员账号（当前共 ${count} 名管理员）`)
+      const bootHint =
+        count > 0 && res?.bootstrapMessage ? ` · 数据初始化：${res.bootstrapMessage}` : ''
+      msg.success(`已保存租户管理员账号（当前共 ${count} 名管理员）${bootHint}`)
       setAdminTarget(null)
       setCreateNewAdmin(false)
       void qc.invalidateQueries({ queryKey: ['tq', 'tenants-page'] })
       void qc.invalidateQueries({ queryKey: ['tq', 'users-all'] })
+    },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
+  const bootstrapMut = useMutation({
+    mutationFn: (id: number) =>
+      api.request<TenantItem>(`/api/v1/tianquan/tenants/${id}/bootstrap`, {
+        method: 'POST',
+      }),
+    onSuccess: (res) => {
+      if (res?.bootstrapStatus === 'FAILED') {
+        msg.error(res.bootstrapMessage || '租户数据初始化消息广播失败')
+      } else {
+        msg.success(res?.bootstrapMessage || '已广播租户数据初始化消息')
+      }
+      void qc.invalidateQueries({ queryKey: ['tq', 'tenants-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'tenant-bootstrap-events'] })
     },
     onError: (e: Error) => msg.error(e.message),
   })
@@ -481,6 +552,15 @@ export function TenantsPage() {
                 render: (v: string, r: TenantItem) => routeSyncTag(v, r.routeSyncMessage, r.routeSyncedAt),
               },
               {
+                title: '数据初始化',
+                dataIndex: 'bootstrapStatus',
+                width: 125,
+                filterOptions: BOOTSTRAP_STATUS_OPTIONS,
+                filterValue: (r) => r.bootstrapStatus || 'NOT_TRIGGERED',
+                render: (_: string, r: TenantItem) =>
+                  bootstrapStatusTag(r, () => setBootstrapLogTarget(r)),
+              },
+              {
                 title: '已开通应用',
                 dataIndex: 'subscribedApps',
                 width: 240,
@@ -631,6 +711,19 @@ export function TenantsPage() {
                     >
                       绑定管理员
                     </Button>
+                    <Popconfirm
+                      title={`确认向全局广播交换机 (${gatewayMetaQ.data?.bootstrapExchange || 'stellar.tenant.bootstrap.fanout'}) 发送租户「${r.name}」的数据初始化消息？下游业务系统订阅后将执行幂等基础配置初始化。`}
+                      onConfirm={() => bootstrapMut.mutate(r.id)}
+                    >
+                      <Button
+                        type="link"
+                        size="small"
+                        icon={<ThunderboltOutlined />}
+                        loading={bootstrapMut.isPending && bootstrapMut.variables === r.id}
+                      >
+                        数据初始化
+                      </Button>
+                    </Popconfirm>
                     <Button
                       type="link"
                       size="small"
@@ -1138,6 +1231,100 @@ export function TenantsPage() {
                   </Tooltip>
                 )
               },
+            },
+          ]}
+        />
+      </Modal>
+
+      <Modal
+        title={`租户数据初始化广播记录 · ${bootstrapLogTarget?.name ?? ''}`}
+        open={Boolean(bootstrapLogTarget)}
+        width={840}
+        onCancel={() => setBootstrapLogTarget(null)}
+        footer={
+          <Space>
+            {bootstrapLogTarget && (
+              <Button
+                type="primary"
+                icon={<ThunderboltOutlined />}
+                loading={bootstrapMut.isPending && bootstrapMut.variables === bootstrapLogTarget.id}
+                onClick={() => bootstrapMut.mutate(bootstrapLogTarget.id)}
+              >
+                立即重发初始化消息
+              </Button>
+            )}
+            <Button onClick={() => setBootstrapLogTarget(null)}>关闭</Button>
+          </Space>
+        }
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          title={`绑定租户管理员或点击“数据初始化”时，天权向 RabbitMQ Fanout 广播交换机 (${gatewayMetaQ.data?.bootstrapExchange || 'stellar.tenant.bootstrap.fanout'}) 投递初始化事件；下游全局业务服务各自绑定队列订阅并执行幂等初始化。`}
+        />
+        <Table<TenantBootstrapEventItem>
+          rowKey="id"
+          size="small"
+          loading={bootstrapEventsQ.isPending}
+          pagination={false}
+          dataSource={bootstrapEventsQ.data ?? []}
+          expandable={{
+            expandedRowRender: (evt) => (
+              <pre
+                className="tq-mono"
+                style={{
+                  margin: 0,
+                  padding: '8px 12px',
+                  fontSize: 12,
+                  background: '#F8FAFC',
+                  borderRadius: 6,
+                  maxHeight: 220,
+                  overflow: 'auto',
+                }}
+              >
+                {JSON.stringify(evt.payload, null, 2)}
+              </pre>
+            ),
+          }}
+          columns={[
+            { title: '事件 ID', dataIndex: 'eventId', width: 220, className: 'tq-mono' },
+            {
+              title: '触发方式',
+              dataIndex: 'triggerSource',
+              width: 130,
+              render: (v: string) =>
+                v === 'BIND_ADMIN' ? (
+                  <Tag color="blue" style={{ margin: 0 }}>
+                    绑定管理员触发
+                  </Tag>
+                ) : (
+                  <Tag color="purple" style={{ margin: 0 }}>
+                    手动触发/重发
+                  </Tag>
+                ),
+            },
+            {
+              title: '投递状态',
+              dataIndex: 'publishStatus',
+              width: 110,
+              render: (v: string) => {
+                const color = v === 'PUBLISHED' ? 'success' : v === 'FAILED' ? 'error' : 'processing'
+                const label = v === 'PUBLISHED' ? '已广播 MQ' : v === 'FAILED' ? '投递失败' : '本地已落库'
+                return (
+                  <Tag color={color} style={{ margin: 0 }}>
+                    {label}
+                  </Tag>
+                )
+              },
+            },
+            { title: '广播回执', dataIndex: 'publishMessage' },
+            {
+              title: '广播时间',
+              dataIndex: 'createdAt',
+              width: 165,
+              className: 'tq-mono',
+              render: (v?: string) => (v ? formatLocalDateTime(v) : '—'),
             },
           ]}
         />

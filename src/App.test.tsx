@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
 import { TianquanAuthProvider } from './api/tianquanClient'
 import { TenantsPage } from './features/tianquan/DirectoryPages'
+import { AnnouncementsPage } from './features/tianquan/AnnouncementsPage'
 import { OperationLogsPage } from './features/tianquan/OAuthAndLogPages'
 import { UnifiedResourceCatalogPage } from './features/tianquan/RbacPages'
 import { accessLevelLabel, isScopeWithin } from './features/tianquan/types'
@@ -301,6 +302,7 @@ describe('Tianquan unified App entry', () => {
     expect(await screen.findByText('test1 管理员 (tenant-admin)')).toBeInTheDocument()
     expect(screen.getAllByText('租户管理员').length).toBeGreaterThan(0)
     expect(screen.getByText('绑定管理员')).toBeInTheDocument()
+    expect(screen.getAllByText('数据初始化').length).toBeGreaterThan(0)
     expect(screen.getByText('+1')).toBeInTheDocument()
     expect(container.querySelector('[data-region="pagination"] .ant-pagination')).not.toBeNull()
 
@@ -324,5 +326,63 @@ describe('Tianquan unified App entry', () => {
       .appSubscriptions
     expect(subs.map((s) => s.appCode)).toEqual(['tianquan', 'tianshu', 'yuheng'])
     expect(subs.every((s) => Boolean(s.effectiveFrom) && Boolean(s.effectiveTo))).toBe(true)
+  })
+
+  it('renders AnnouncementsPage with unified WorkspaceTable list, local-timezone timestamps, and pagination', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes('/announcements/page')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            code: 200,
+            data: {
+              records: [
+                {
+                  id: 501,
+                  tenantId: 2,
+                  title: '星垣平台本季度权限巡检公告',
+                  category: 'NOTICE',
+                  priority: 'IMPORTANT',
+                  pinned: true,
+                  summary: '请各部门核查在职人员岗位与角色绑定。',
+                  content: '请各部门负责人于本月底前完成在职人员岗位与角色绑定核查。',
+                  status: 'PUBLISHED',
+                  effectiveStatus: 'PUBLISHED',
+                  publisherName: 'test1 管理员',
+                  publishTime: '2026-12-12T06:00:00Z',
+                  expireTime: null,
+                },
+              ],
+              page: {
+                total: 1,
+                pageNo: 1,
+                pageSize: 10,
+                pages: 1,
+                hasNext: false,
+                hasPrevious: false,
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(JSON.stringify({ success: true, code: 200, data: null }), { status: 200 })
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <TianquanAuthProvider>
+          <AnnouncementsPage />
+        </TianquanAuthProvider>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('星垣平台本季度权限巡检公告')).toBeInTheDocument()
+    expect(screen.getByText('已发布')).toBeInTheDocument()
+    expect(screen.getByText('新增公告')).toBeInTheDocument()
+    expect(screen.getByText(formatLocalDateTime('2026-12-12T06:00:00Z'))).toBeInTheDocument()
+    expect(container.querySelector('[data-region="pagination"] .ant-pagination')).not.toBeNull()
   })
 })
