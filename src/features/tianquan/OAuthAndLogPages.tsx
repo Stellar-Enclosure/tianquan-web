@@ -18,12 +18,17 @@ import {
   Popconfirm,
   Select,
   Space,
-  Table,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd'
-import { WorkspaceList } from '@stellar-enclosure/stellar-enclosure-web-shared'
+import {
+  WorkspaceEllipsisText,
+  WorkspaceList,
+  WorkspaceOverflowTags,
+  WorkspaceTable,
+} from '@stellar-enclosure/stellar-enclosure-web-shared'
 import { useFeatureApi } from '../../api/tianquanClient'
 import { formatLocalDateTime, getBrowserTimeZone } from '../../utils/dateTime'
 import { buildPageState, buildTablePagination, usePageState, type PageData } from './usePageQuery'
@@ -34,6 +39,35 @@ import type {
   ResourceServerItem,
   SigningKeyItem,
 } from './types'
+
+const COMMON_STATUS_OPTIONS = [
+  { label: '已启用', value: 'ACTIVE' },
+  { label: '已停用', value: 'DISABLED' },
+] as const
+
+const BIZ_OPTIONS = [
+  { value: 'AUTH_LOGIN', label: '身份登录' },
+  { value: 'IAM_TENANT', label: '租户管理' },
+  { value: 'IAM_REGION', label: '监管区划' },
+  { value: 'IAM_ORG', label: '组织管理' },
+  { value: 'IAM_DEPT', label: '部门管理' },
+  { value: 'IAM_POSITION', label: '岗位管理' },
+  { value: 'IAM_STAFF', label: '职员管理' },
+  { value: 'IAM_USER', label: '用户管理' },
+  { value: 'IAM_RBAC', label: '角色与权限' },
+  { value: 'IAM_CATALOG', label: '资源目录' },
+  { value: 'OAUTH2', label: 'OAuth2 客户端' },
+  { value: 'SECURITY_SESSION', label: '设备会话' },
+  { value: 'SECURITY_JWKS', label: '签名密钥' },
+] as const
+
+function splitScopeTokens(raw?: string): string[] {
+  if (!raw) return []
+  return raw
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
 
 // ============================================================================
 // 10. OAuth 客户端 (/iam/oauth/clients)
@@ -133,6 +167,7 @@ export function OAuthClientsPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
+        flushTable
         filters={
           <Flex justify="space-between" align="center" wrap gap={8}>
             <Space wrap>
@@ -179,10 +214,7 @@ export function OAuthClientsPage() {
                   resetPage()
                 }}
                 allowClear
-                options={[
-                  { value: 'ACTIVE', label: '已启用' },
-                  { value: 'DISABLED', label: '已停用' },
-                ]}
+                options={[...COMMON_STATUS_OPTIONS]}
               />
               <Button
                 onClick={() => {
@@ -214,57 +246,130 @@ export function OAuthClientsPage() {
           </Flex>
         }
         table={
-          <Table<OAuthClientItem>
+          <WorkspaceTable<OAuthClientItem>
             rowKey="id"
-            size="middle"
-            pagination={false}
             loading={clientsQ.isPending}
             dataSource={clientsQ.data?.records ?? []}
-            scroll={{ x: 1080 }}
             columns={[
+              { title: 'Client ID', dataIndex: 'clientId', width: 220, code: true, strong: true },
+              { title: '客户端名称', dataIndex: 'name', width: 180, strong: true },
               {
-                title: 'Client ID',
-                dataIndex: 'clientId',
-                render: (v) => <Typography.Text code strong>{v}</Typography.Text>,
-              },
-              { title: '客户端名称', dataIndex: 'name' },
-              {
-                title: '类型',
+                title: '客户端类型',
                 dataIndex: 'clientType',
-                render: (v) => <Tag color={v === 'PUBLIC_PKCE' ? 'processing' : 'warning'}>{v}</Tag>,
+                width: 155,
+                filterOptions: [
+                  { label: '公开客户端 (PKCE)', value: 'PUBLIC_PKCE' },
+                  { label: '机密客户端 (M2M)', value: 'CONFIDENTIAL_M2M' },
+                ],
+                render: (v: string) => (
+                  <Tag color={v === 'PUBLIC_PKCE' ? 'processing' : 'warning'} style={{ margin: 0 }}>
+                    {v}
+                  </Tag>
+                ),
+              },
+              {
+                title: '密钥版本',
+                dataIndex: 'secretVersion',
+                width: 100,
+                render: (v: number) => <span className="tq-mono">v{v ?? 1}</span>,
               },
               {
                 title: '授权模式',
                 dataIndex: 'grantTypes',
-                render: (g: string[]) => <span className="tq-mono">{(g ?? []).join(', ')}</span>,
+                width: 220,
+                sortValue: (r) => r.grantTypes?.length ?? 0,
+                filterValue: (r) => r.grantTypes ?? [],
+                render: (g: string[]) => {
+                  const list = g ?? []
+                  return (
+                    <WorkspaceOverflowTags
+                      maxVisible={2}
+                      popoverTitle={`授权模式 (${list.length})`}
+                      items={list.map((item) => ({ key: item, label: item }))}
+                    />
+                  )
+                },
               },
-              { title: 'Token TTL', dataIndex: 'accessTokenTtl', render: (v) => <span className="tq-mono">{v}</span> },
+              {
+                title: '允许 Scopes',
+                dataIndex: 'scopes',
+                width: 200,
+                render: (s: string) => {
+                  const tokens = splitScopeTokens(s)
+                  return (
+                    <WorkspaceOverflowTags
+                      maxVisible={2}
+                      popoverTitle={`允许 Scopes (${tokens.length})`}
+                      items={tokens.map((t) => ({ key: t, label: t, color: 'blue' }))}
+                    />
+                  )
+                },
+              },
+              {
+                title: 'Redirect URIs',
+                dataIndex: 'redirectUris',
+                width: 220,
+                render: (v: string) => <WorkspaceEllipsisText value={v} mono maxWidth={200} />,
+              },
+              { title: 'Token TTL', dataIndex: 'accessTokenTtl', width: 110, mono: true },
               {
                 title: '已授权资源服务器',
                 dataIndex: 'resourceGrants',
-                render: (gs: OAuthClientItem['resourceGrants']) =>
-                  gs?.length ? (
-                    <Space size={[4, 4]} wrap>
-                      {gs.map((g) => (
-                        <Tag color="success" key={g.serverCode}>
-                          {g.serverCode} ({g.scopes.length})
-                        </Tag>
-                      ))}
-                    </Space>
-                  ) : (
-                    '—'
-                  ),
+                width: 220,
+                sortValue: (r) => r.resourceGrants?.length ?? 0,
+                filterValue: (r) => (r.resourceGrants ?? []).map((x) => x.serverCode),
+                render: (gs: OAuthClientItem['resourceGrants']) => {
+                  const list = gs ?? []
+                  return (
+                    <WorkspaceOverflowTags
+                      maxVisible={2}
+                      alwaysShowPopover={list.length > 0}
+                      popoverTitle={`已授权资源服务器 (${list.length})`}
+                      items={list.map((g) => ({
+                        key: g.serverCode,
+                        label: `${g.serverCode} (${g.scopes.length})`,
+                        color: 'success',
+                      }))}
+                      renderPopoverContent={() => (
+                        <div className="tq-popover-list">
+                          {list.map((g) => (
+                            <div key={g.serverCode} className="tq-popover-row">
+                              <Tag color="success" style={{ margin: 0 }}>
+                                {g.serverCode}
+                              </Tag>
+                              <span className="tq-mono" style={{ color: '#64748B' }}>
+                                {g.scopes.join(', ') || '默认'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    />
+                  )
+                },
               },
               {
                 title: '状态',
                 dataIndex: 'status',
-                render: (s) => (s === 'ACTIVE' ? <Tag color="success">已启用</Tag> : <Tag color="error">已停用</Tag>),
+                width: 100,
+                filterOptions: COMMON_STATUS_OPTIONS,
+                render: (s: string) =>
+                  s === 'ACTIVE' ? (
+                    <Tag color="success" style={{ margin: 0 }}>
+                      已启用
+                    </Tag>
+                  ) : (
+                    <Tag color="error" style={{ margin: 0 }}>
+                      已停用
+                    </Tag>
+                  ),
               },
               {
                 title: '操作',
                 key: 'actions',
+                isAction: true,
                 render: (_, r) => (
-                  <Space>
+                  <>
                     <Button
                       type="link"
                       size="small"
@@ -297,11 +402,14 @@ export function OAuthClientsPage() {
                     <Button
                       type="link"
                       size="small"
-                      onClick={() => statusMut.mutate({ id: r.id, status: r.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' })}
+                      danger={r.status === 'ACTIVE'}
+                      onClick={() =>
+                        statusMut.mutate({ id: r.id, status: r.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' })
+                      }
                     >
                       {r.status === 'ACTIVE' ? '停用' : '启用'}
                     </Button>
-                  </Space>
+                  </>
                 ),
               },
             ]}
@@ -421,6 +529,7 @@ export function ResourceServersPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
+        flushTable
         filters={
           <Flex justify="space-between" align="center" wrap gap={8}>
             <Space wrap>
@@ -453,10 +562,7 @@ export function ResourceServersPage() {
                   resetPage()
                 }}
                 allowClear
-                options={[
-                  { value: 'ACTIVE', label: '已启用' },
-                  { value: 'DISABLED', label: '已停用' },
-                ]}
+                options={[...COMMON_STATUS_OPTIONS]}
               />
               <Button
                 onClick={() => {
@@ -482,31 +588,57 @@ export function ResourceServersPage() {
           </Flex>
         }
         table={
-          <Table<ResourceServerItem>
+          <WorkspaceTable<ResourceServerItem>
             rowKey="id"
-            size="middle"
-            pagination={false}
             loading={rsQ.isPending}
             dataSource={rsQ.data?.records ?? []}
             columns={[
+              { title: '服务编码', dataIndex: 'code', width: 150, code: true, strong: true },
+              { title: '服务名称', dataIndex: 'name', width: 180, strong: true },
               {
-                title: '编码',
-                dataIndex: 'code',
-                render: (v) => <Typography.Text code strong>{v}</Typography.Text>,
+                title: 'Audience (aud)',
+                dataIndex: 'audience',
+                width: 240,
+                render: (v: string) => <WorkspaceEllipsisText value={v} mono maxWidth={220} />,
               },
-              { title: '名称', dataIndex: 'name' },
-              { title: 'Audience (aud)', dataIndex: 'audience', render: (v) => <span className="tq-mono">{v}</span> },
-              { title: '声明 Scopes', dataIndex: 'scopes', render: (v) => <span className="tq-mono">{v}</span> },
+              {
+                title: '声明 Scopes',
+                dataIndex: 'scopes',
+                width: 240,
+                render: (v: string) => {
+                  const tokens = splitScopeTokens(v)
+                  return (
+                    <WorkspaceOverflowTags
+                      maxVisible={2}
+                      popoverTitle={`声明 Scopes (${tokens.length})`}
+                      items={tokens.map((t) => ({ key: t, label: t, color: 'blue' }))}
+                    />
+                  )
+                },
+              },
+              { title: '说明', dataIndex: 'note', width: 200 },
               {
                 title: '状态',
                 dataIndex: 'status',
-                render: (s) => (s === 'ACTIVE' ? <Tag color="success">已启用</Tag> : <Tag color="error">已停用</Tag>),
+                width: 100,
+                filterOptions: COMMON_STATUS_OPTIONS,
+                render: (s: string) =>
+                  s === 'ACTIVE' ? (
+                    <Tag color="success" style={{ margin: 0 }}>
+                      已启用
+                    </Tag>
+                  ) : (
+                    <Tag color="error" style={{ margin: 0 }}>
+                      已停用
+                    </Tag>
+                  ),
               },
               {
                 title: '操作',
                 key: 'actions',
+                isAction: true,
                 render: (_, r) => (
-                  <Space>
+                  <>
                     <Button
                       type="link"
                       size="small"
@@ -523,7 +655,7 @@ export function ResourceServersPage() {
                         删除
                       </Button>
                     </Popconfirm>
-                  </Space>
+                  </>
                 ),
               },
             ]}
@@ -596,6 +728,7 @@ export function SessionsPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
+        flushTable
         filters={
           <Space wrap>
             <Input
@@ -643,53 +776,57 @@ export function SessionsPage() {
           </Space>
         }
         table={
-          <Table<DeviceSessionItem>
+          <WorkspaceTable<DeviceSessionItem>
             rowKey="id"
-            size="middle"
-            pagination={false}
             loading={sessQ.isPending}
             dataSource={sessQ.data?.records ?? []}
-            scroll={{ x: 1060 }}
             columns={[
-              { title: '会话标识', dataIndex: 'sessionKey', render: (v) => <Typography.Text code>{v}</Typography.Text> },
+              { title: '会话标识', dataIndex: 'sessionKey', width: 180, code: true },
+              { title: '登录账号', dataIndex: 'username', width: 140, mono: true, strong: true },
               {
-                title: '账号（在线端数）',
-                key: 'user',
-                render: (_, r) => (
-                  <Space>
-                    <strong className="tq-mono">{r.username}</strong>
-                    <Tag>
-                      {r.activeDevicesForUser} / {r.maxDevicesPerUser} 端
-                    </Tag>
-                  </Space>
+                title: '在线端数',
+                dataIndex: 'activeDevicesForUser',
+                width: 110,
+                render: (_: number, r: DeviceSessionItem) => (
+                  <Tag style={{ margin: 0 }}>
+                    {r.activeDevicesForUser} / {r.maxDevicesPerUser} 端
+                  </Tag>
                 ),
               },
-              { title: '租户', dataIndex: 'tenantCode', render: (v) => <span className="tq-mono">{v}</span> },
+              { title: '所属租户', dataIndex: 'tenantCode', width: 115, mono: true },
               {
                 title: '终端类型',
                 dataIndex: 'channel',
-                render: (c) => (
-                  <Tag color={c === 'BROWSER' ? 'processing' : 'warning'}>{c === 'BROWSER' ? '浏览器' : 'App'}</Tag>
+                width: 110,
+                filterOptions: [
+                  { label: '浏览器', value: 'BROWSER' },
+                  { label: 'App', value: 'APP' },
+                ],
+                render: (c: string) => (
+                  <Tag color={c === 'BROWSER' ? 'processing' : 'warning'} style={{ margin: 0 }}>
+                    {c === 'BROWSER' ? '浏览器' : 'App'}
+                  </Tag>
                 ),
               },
-              { title: '设备 / 平台', dataIndex: 'platform' },
-              { title: '接入客户端', dataIndex: 'clientName' },
-              { title: '来源 IP', dataIndex: 'ipAddress', render: (v) => <span className="tq-mono">{v}</span> },
+              { title: '设备平台', dataIndex: 'platform', width: 160 },
+              { title: '接入客户端', dataIndex: 'clientName', width: 160 },
+              { title: '来源 IP', dataIndex: 'ipAddress', width: 145, mono: true },
               {
                 title: '登录时间',
                 dataIndex: 'loginAt',
                 width: 175,
-                render: (v) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
+                render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
               {
                 title: '过期时间',
                 dataIndex: 'expiresAt',
                 width: 175,
-                render: (v) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
+                render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
               {
                 title: '操作',
                 key: 'actions',
+                isAction: true,
                 render: (_, r) => (
                   <Popconfirm
                     title={`仅下线「${r.platform}」？`}
@@ -759,6 +896,7 @@ export function SigningKeysPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
+        flushTable
         toolbar={
           <Flex justify="flex-end" style={{ width: '100%' }}>
             <Space>
@@ -778,45 +916,54 @@ export function SigningKeysPage() {
           </Flex>
         }
         table={
-          <Table<SigningKeyItem>
+          <WorkspaceTable<SigningKeyItem>
             rowKey="id"
-            size="middle"
-            pagination={false}
             loading={keysQ.isPending}
             dataSource={keysQ.data?.records ?? []}
             columns={[
+              { title: 'Key ID (kid)', dataIndex: 'kid', width: 220, code: true, strong: true },
               {
-                title: 'Key ID (kid)',
-                dataIndex: 'kid',
-                render: (v) => <Typography.Text code strong>{v}</Typography.Text>,
+                title: '算法',
+                dataIndex: 'algorithm',
+                width: 110,
+                render: (v: string) => <Tag style={{ margin: 0 }}>{v}</Tag>,
               },
-              { title: '算法', dataIndex: 'algorithm', render: (v) => <Tag>{v}</Tag> },
-              { title: '用途', dataIndex: 'use', render: (v) => <span className="tq-mono">{v}</span> },
+              { title: '用途', dataIndex: 'use', width: 100, mono: true },
               {
                 title: '密钥状态',
                 dataIndex: 'keyStatus',
-                render: (s) =>
+                width: 160,
+                filterOptions: [
+                  { label: '主签发 (ACTIVE)', value: 'ACTIVE' },
+                  { label: '仅验签 (VERIFY_ONLY)', value: 'VERIFY_ONLY' },
+                ],
+                render: (s: string) =>
                   s === 'ACTIVE' ? (
-                    <Tag color="success">主签发 (ACTIVE)</Tag>
+                    <Tag color="success" style={{ margin: 0 }}>
+                      主签发 (ACTIVE)
+                    </Tag>
                   ) : (
-                    <Tag color="warning">仅验签 (VERIFY_ONLY)</Tag>
+                    <Tag color="warning" style={{ margin: 0 }}>
+                      仅验签 (VERIFY_ONLY)
+                    </Tag>
                   ),
               },
               {
                 title: '创建时间',
                 dataIndex: 'createdAt',
                 width: 175,
-                render: (v) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
+                render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
               {
                 title: '计划过期时间',
                 dataIndex: 'expiresAt',
                 width: 175,
-                render: (v) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
+                render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
               {
                 title: '操作',
                 key: 'actions',
+                isAction: true,
                 render: (_, r) =>
                   r.keyStatus === 'ACTIVE' ? (
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -875,6 +1022,7 @@ export function OperationLogsPage() {
   return (
     <div className="tq-page">
       <WorkspaceList
+        flushTable
         filters={
           <Space wrap>
             <Select
@@ -886,21 +1034,7 @@ export function OperationLogsPage() {
                 resetPage()
               }}
               allowClear
-              options={[
-                { value: 'AUTH_LOGIN', label: '身份登录' },
-                { value: 'IAM_TENANT', label: '租户管理' },
-                { value: 'IAM_REGION', label: '监管区划' },
-                { value: 'IAM_ORG', label: '组织管理' },
-                { value: 'IAM_DEPT', label: '部门管理' },
-                { value: 'IAM_POSITION', label: '岗位管理' },
-                { value: 'IAM_STAFF', label: '职员管理' },
-                { value: 'IAM_USER', label: '用户管理' },
-                { value: 'IAM_RBAC', label: '角色与权限' },
-                { value: 'IAM_CATALOG', label: '资源目录' },
-                { value: 'OAUTH2', label: 'OAuth2 客户端' },
-                { value: 'SECURITY_SESSION', label: '设备会话' },
-                { value: 'SECURITY_JWKS', label: '签名密钥' },
-              ]}
+              options={[...BIZ_OPTIONS]}
             />
             <Input
               placeholder="动作编码 (action)"
@@ -947,53 +1081,80 @@ export function OperationLogsPage() {
           </Space>
         }
         table={
-          <Table<OperationLogItem>
+          <WorkspaceTable<OperationLogItem>
             rowKey="id"
-            size="middle"
-            pagination={false}
             loading={logsQ.isPending}
             dataSource={logsQ.data?.records ?? []}
-            scroll={{ x: 1120 }}
             columns={[
-              { title: 'ID', dataIndex: 'id', width: 88, render: (v) => <span className="tq-mono">{v}</span> },
+              { title: 'ID', dataIndex: 'id', width: 92, mono: true },
               {
                 title: `时间 (${getBrowserTimeZone()})`,
                 dataIndex: 'timestamp',
                 width: 185,
-                render: (v) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
-              },
-              { title: '业务 (biz)', dataIndex: 'biz', render: (v) => <Tag>{v}</Tag> },
-              {
-                title: '租户 / 应用',
-                key: 'ta',
-                render: (_, r) => (
-                  <span className="tq-mono">
-                    {r.tenantCode ?? r.tenantId} / {r.appCode}
-                  </span>
-                ),
+                render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
               {
-                title: '操作职员 / 组织',
-                key: 'so',
-                render: (_, r) => `${r.staffName ?? r.staffId ?? '—'} (${r.orgName ?? r.orgId ?? '—'})`,
+                title: '业务类型',
+                dataIndex: 'biz',
+                width: 145,
+                filterOptions: BIZ_OPTIONS.map((b) => ({ label: `${b.label} (${b.value})`, value: b.value })),
+                render: (v: string) => <Tag style={{ margin: 0 }}>{v}</Tag>,
               },
               {
-                title: '动作 (action)',
-                dataIndex: 'action',
-                render: (v) => <Typography.Text code strong>{v}</Typography.Text>,
+                title: '所属租户',
+                key: 'tenantCode',
+                width: 115,
+                sortValue: (r) => r.tenantCode ?? r.tenantId,
+                filterValue: (r) => String(r.tenantCode ?? r.tenantId),
+                render: (_, r) => <WorkspaceEllipsisText value={r.tenantCode ?? r.tenantId} mono />,
+              },
+              { title: '所属应用', dataIndex: 'appCode', width: 115, mono: true },
+              {
+                title: '操作职员',
+                key: 'staffName',
+                width: 125,
+                sortValue: (r) => r.staffName ?? r.staffId ?? '',
+                filterValue: (r) => String(r.staffName ?? r.staffId ?? ''),
+                render: (_, r) => <WorkspaceEllipsisText value={r.staffName ?? r.staffId} />,
               },
               {
-                title: '结果',
+                title: '所属组织',
+                key: 'orgName',
+                width: 150,
+                sortValue: (r) => r.orgName ?? r.orgId ?? '',
+                filterValue: (r) => String(r.orgName ?? r.orgId ?? ''),
+                render: (_, r) => <WorkspaceEllipsisText value={r.orgName ?? r.orgId} maxWidth={132} />,
+              },
+              { title: '动作编码', dataIndex: 'action', width: 170, code: true, strong: true },
+              {
+                title: '执行结果',
                 dataIndex: 'result',
-                render: (v) => (v === 'SUCCESS' ? <Tag color="success">SUCCESS</Tag> : <Tag color="error">{v}</Tag>),
+                width: 105,
+                filterOptions: [
+                  { label: 'SUCCESS', value: 'SUCCESS' },
+                  { label: 'FAILED', value: 'FAILED' },
+                ],
+                render: (v: string) =>
+                  v === 'SUCCESS' ? (
+                    <Tag color="success" style={{ margin: 0 }}>
+                      SUCCESS
+                    </Tag>
+                  ) : (
+                    <Tag color="error" style={{ margin: 0 }}>
+                      {v}
+                    </Tag>
+                  ),
               },
               {
-                title: '摘要',
-                key: 'summary',
+                title: '操作',
+                key: 'actions',
+                isAction: true,
                 render: (_, r) => (
-                  <Button type="link" size="small" onClick={() => setDetailLog(r)}>
-                    查看详情
-                  </Button>
+                  <Tooltip title={JSON.stringify(r.summary ?? {})}>
+                    <Button type="link" size="small" onClick={() => setDetailLog(r)}>
+                      查看详情
+                    </Button>
+                  </Tooltip>
                 ),
               },
             ]}
@@ -1019,13 +1180,17 @@ export function OperationLogsPage() {
               <Descriptions.Item label="动作编码">
                 <Typography.Text code>{detailLog.action}</Typography.Text>
               </Descriptions.Item>
-              <Descriptions.Item label="租户 / 应用">
-                <span className="tq-mono">
-                  {detailLog.tenantCode ?? detailLog.tenantId} / {detailLog.appCode}
-                </span>
+              <Descriptions.Item label="所属租户">
+                <span className="tq-mono">{detailLog.tenantCode ?? detailLog.tenantId}</span>
               </Descriptions.Item>
-              <Descriptions.Item label="操作职员 / 组织">
-                {detailLog.staffName ?? detailLog.staffId ?? '—'} ({detailLog.orgName ?? detailLog.orgId ?? '—'})
+              <Descriptions.Item label="所属应用">
+                <span className="tq-mono">{detailLog.appCode}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label="操作职员">
+                {detailLog.staffName ?? detailLog.staffId ?? '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="所属组织">
+                {detailLog.orgName ?? detailLog.orgId ?? '—'}
               </Descriptions.Item>
               <Descriptions.Item label={`发生时间 (${getBrowserTimeZone()})`}>
                 <span className="tq-mono">{formatLocalDateTime(detailLog.timestamp)}</span>

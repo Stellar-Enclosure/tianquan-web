@@ -24,13 +24,16 @@ import {
   Select,
   Space,
   Splitter,
-  Table,
   Tag,
   Tooltip,
-  Typography,
   message,
 } from 'antd'
-import { WorkspaceList } from '@stellar-enclosure/stellar-enclosure-web-shared'
+import {
+  WorkspaceEllipsisText,
+  WorkspaceList,
+  WorkspaceOverflowTags,
+  WorkspaceTable,
+} from '@stellar-enclosure/stellar-enclosure-web-shared'
 import { useFeatureApi } from '../../api/tianquanClient'
 import { formatLocalDateTime } from '../../utils/dateTime'
 import { buildPageState, buildTablePagination, usePageState, type PageData } from './usePageQuery'
@@ -45,8 +48,29 @@ import type {
   TenantItem,
 } from './types'
 
+const STATUS_FILTER_OPTIONS = [
+  { label: '已启用', value: 'ACTIVE' },
+  { label: '已停用', value: 'DISABLED' },
+] as const
+
+const ROUTE_SYNC_FILTER_OPTIONS = [
+  { label: '已下发 Cilium', value: 'SYNCED' },
+  { label: '待下发', value: 'PENDING' },
+  { label: '已下线', value: 'DISABLED' },
+  { label: '下发失败', value: 'FAILED' },
+  { label: '本地跳过', value: 'SKIPPED' },
+] as const
+
 const statusTag = (s: string) =>
-  s === 'ACTIVE' ? <Tag color="success">已启用</Tag> : <Tag color="error">已停用</Tag>
+  s === 'ACTIVE' ? (
+    <Tag color="success" style={{ margin: 0 }}>
+      已启用
+    </Tag>
+  ) : (
+    <Tag color="error" style={{ margin: 0 }}>
+      已停用
+    </Tag>
+  )
 
 const routeSyncTag = (status?: string, msg?: string, syncedAt?: string | null) => {
   const map: Record<string, { color: string; label: string }> = {
@@ -60,7 +84,7 @@ const routeSyncTag = (status?: string, msg?: string, syncedAt?: string | null) =
   const tip = [msg, syncedAt ? `最近同步: ${formatLocalDateTime(syncedAt)}` : ''].filter(Boolean).join(' · ')
   return (
     <Tooltip title={tip || '点击“下发路由”同步至 Cilium Gateway API'}>
-      <Tag color={info.color} style={{ cursor: 'help' }}>
+      <Tag color={info.color} style={{ cursor: 'help', margin: 0 }}>
         {info.label}
       </Tag>
     </Tooltip>
@@ -158,12 +182,14 @@ export function TenantsPage() {
     onError: (e: Error) => msg.error(e.message),
   })
 
-  const allApps = appsQ.data ?? []
+  const allApps = useMemo(() => appsQ.data ?? [], [appsQ.data])
+  const appNameMap = useMemo(() => new Map(allApps.map((a) => [a.appCode, a.appName])), [allApps])
 
   return (
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
+        flushTable
         filters={
           <Flex justify="space-between" align="center" wrap gap={8}>
             <Space wrap>
@@ -196,10 +222,7 @@ export function TenantsPage() {
                   resetPage()
                 }}
                 allowClear
-                options={[
-                  { value: 'ACTIVE', label: '已启用' },
-                  { value: 'DISABLED', label: '已停用' },
-                ]}
+                options={[...STATUS_FILTER_OPTIONS]}
               />
               <Button
                 onClick={() => {
@@ -225,31 +248,55 @@ export function TenantsPage() {
           </Flex>
         }
         table={
-          <Table<TenantItem>
+          <WorkspaceTable<TenantItem>
             rowKey="id"
-            size="middle"
-            pagination={false}
             loading={tenantsQ.isPending}
             dataSource={tenantsQ.data?.records ?? []}
-            scroll={{ x: 1080 }}
             columns={[
-              { title: '租户名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
-              { title: '编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
+              { title: '租户名称', dataIndex: 'name', width: 170, strong: true },
+              { title: '租户编码', dataIndex: 'code', width: 120, code: true },
               {
-                title: '子域名 / 访问入口',
+                title: '子域名',
+                dataIndex: 'subdomain',
+                width: 120,
+                mono: true,
+                sortValue: (r) =>
+                  r.subdomain ||
+                  (r.domain?.endsWith(`.${baseDomain}`) ? r.domain.slice(0, -(baseDomain.length + 1)) : ''),
+                filterValue: (r) =>
+                  r.subdomain ||
+                  (r.domain?.endsWith(`.${baseDomain}`) ? r.domain.slice(0, -(baseDomain.length + 1)) : ''),
+                render: (_: unknown, r: TenantItem) => {
+                  const sub =
+                    r.subdomain ||
+                    (r.domain?.endsWith(`.${baseDomain}`) ? r.domain.slice(0, -(baseDomain.length + 1)) : '')
+                  return <WorkspaceEllipsisText value={sub} mono />
+                },
+              },
+              {
+                title: '访问域名',
                 dataIndex: 'domain',
-                render: (v: string, r: TenantItem) =>
+                width: 250,
+                render: (v: string) =>
                   v ? (
-                    <Space direction="vertical" size={2}>
-                      <a href={`https://${v}/portal/`} target="_blank" rel="noreferrer" className="tq-mono">
+                    <Tooltip title={`https://${v}/portal/`}>
+                      <a
+                        href={`https://${v}/portal/`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="tq-mono"
+                        style={{
+                          display: 'inline-block',
+                          maxWidth: 230,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          verticalAlign: 'middle',
+                        }}
+                      >
                         {v}
                       </a>
-                      {r.subdomain && (
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          子域名: <span className="tq-mono">{r.subdomain}</span>
-                        </Typography.Text>
-                      )}
-                    </Space>
+                    </Tooltip>
                   ) : (
                     '—'
                   ),
@@ -257,29 +304,50 @@ export function TenantsPage() {
               {
                 title: 'Cilium 路由',
                 dataIndex: 'routeSyncStatus',
+                width: 135,
+                filterOptions: ROUTE_SYNC_FILTER_OPTIONS,
+                filterValue: (r) => r.routeSyncStatus || 'PENDING',
                 render: (v: string, r: TenantItem) => routeSyncTag(v, r.routeSyncMessage, r.routeSyncedAt),
               },
               {
                 title: '已开通应用',
                 dataIndex: 'subscribedApps',
-                render: (apps: string[]) =>
-                  allApps.length > 0 && apps.length >= allApps.length ? (
-                    <Tag color="blue">全部应用 ({apps.length})</Tag>
-                  ) : (
-                    <Space size={[4, 4]} wrap>
-                      {(apps ?? []).map((a) => (
-                        <Tag key={a}>{a}</Tag>
-                      ))}
-                    </Space>
-                  ),
+                width: 240,
+                sortValue: (r) => r.subscribedApps?.length ?? 0,
+                filterValue: (r) => r.subscribedApps ?? [],
+                render: (apps: string[]) => {
+                  const list = apps ?? []
+                  return (
+                    <WorkspaceOverflowTags
+                      maxVisible={2}
+                      alwaysShowPopover={list.length > 0}
+                      popoverTitle={`已开通应用 (${list.length})`}
+                      items={list.map((code) => ({
+                        key: code,
+                        label: appNameMap.get(code) ?? code,
+                        detail: `(${code})`,
+                        color: 'blue',
+                      }))}
+                    />
+                  )
+                },
               },
-              { title: '联系人', dataIndex: 'contactName', render: (v) => v || '—' },
-              { title: '状态', dataIndex: 'status', render: statusTag },
+              { title: '联系人', dataIndex: 'contactName', width: 110 },
+              { title: '联系电话', dataIndex: 'contactPhone', width: 140, mono: true },
+              { title: '备注', dataIndex: 'note', width: 180 },
+              {
+                title: '状态',
+                dataIndex: 'status',
+                width: 100,
+                filterOptions: STATUS_FILTER_OPTIONS,
+                render: statusTag,
+              },
               {
                 title: '操作',
                 key: 'actions',
+                isAction: true,
                 render: (_, r) => (
-                  <Space size={4} wrap>
+                  <>
                     <Button
                       type="link"
                       size="small"
@@ -327,7 +395,7 @@ export function TenantsPage() {
                         </Button>
                       </Popconfirm>
                     )}
-                  </Space>
+                  </>
                 ),
               },
             ]}
@@ -388,12 +456,7 @@ export function TenantsPage() {
             </Form.Item>
           </Space>
           <Form.Item name="status" label="状态">
-            <Select
-              options={[
-                { value: 'ACTIVE', label: '已启用' },
-                { value: 'DISABLED', label: '已停用' },
-              ]}
-            />
+            <Select options={[...STATUS_FILTER_OPTIONS]} />
           </Form.Item>
           <Form.Item name="note" label="备注">
             <Input.TextArea rows={2} />
@@ -499,14 +562,15 @@ export function RegionsPage() {
     onError: (e: Error) => msg.error(e.message),
   })
 
-  const levels = levelsQ.data ?? []
-  const allRegions = allRegionsQ.data ?? []
+  const levels = useMemo(() => levelsQ.data ?? [], [levelsQ.data])
+  const allRegions = useMemo(() => allRegionsQ.data ?? [], [allRegionsQ.data])
   const levelName = (no: number) => levels.find((l) => l.levelNo === no)?.levelName ?? `第 ${no} 级`
 
   return (
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
+        flushTable
         filters={
           <Flex justify="space-between" align="center" wrap gap={8}>
             <Space wrap>
@@ -550,10 +614,7 @@ export function RegionsPage() {
                   resetPage()
                 }}
                 allowClear
-                options={[
-                  { value: 'ACTIVE', label: '已启用' },
-                  { value: 'DISABLED', label: '已停用' },
-                ]}
+                options={[...STATUS_FILTER_OPTIONS]}
               />
               <Button
                 onClick={() => {
@@ -592,29 +653,30 @@ export function RegionsPage() {
           </Flex>
         }
         table={
-          <Table<RegionItem>
+          <WorkspaceTable<RegionItem>
             rowKey="id"
-            size="middle"
-            pagination={false}
             loading={regionsQ.isPending}
             dataSource={regionsQ.data?.records ?? []}
             columns={[
               {
                 title: '区划名称',
                 dataIndex: 'name',
-                render: (v) => (
-                  <Space>
+                width: 190,
+                render: (v: string) => (
+                  <Space size={6}>
                     <EnvironmentOutlined style={{ color: '#315ACB' }} />
-                    <strong>{v}</strong>
+                    <WorkspaceEllipsisText value={v} strong maxWidth={150} />
                   </Space>
                 ),
               },
-              { title: '区划编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
+              { title: '区划编码', dataIndex: 'code', width: 150, code: true },
               {
                 title: '监管层级',
                 dataIndex: 'levelNo',
-                render: (v) => (
-                  <Tag color="processing">
+                width: 150,
+                filterOptions: levels.map((l) => ({ label: `${l.levelNo}级 · ${l.levelName}`, value: l.levelNo })),
+                render: (v: number) => (
+                  <Tag color="processing" style={{ margin: 0 }}>
                     {v}级 · {levelName(v)}
                   </Tag>
                 ),
@@ -622,14 +684,30 @@ export function RegionsPage() {
               {
                 title: '上级区划',
                 dataIndex: 'parentId',
-                render: (pid) => allRegions.find((x) => x.id === pid)?.name ?? '顶级区划',
+                width: 170,
+                sortValue: (r) => allRegions.find((x) => x.id === r.parentId)?.name ?? '',
+                filterValue: (r) => allRegions.find((x) => x.id === r.parentId)?.name ?? '顶级区划',
+                render: (pid: number | null) => (
+                  <WorkspaceEllipsisText
+                    value={allRegions.find((x) => x.id === pid)?.name ?? '顶级区划'}
+                    maxWidth={150}
+                  />
+                ),
               },
-              { title: '状态', dataIndex: 'status', render: statusTag },
+              { title: '排序号', dataIndex: 'sortOrder', width: 100, mono: true },
+              {
+                title: '状态',
+                dataIndex: 'status',
+                width: 100,
+                filterOptions: STATUS_FILTER_OPTIONS,
+                render: statusTag,
+              },
               {
                 title: '操作',
                 key: 'actions',
+                isAction: true,
                 render: (_, r) => (
-                  <Space>
+                  <>
                     <Button
                       type="link"
                       size="small"
@@ -646,7 +724,7 @@ export function RegionsPage() {
                         删除
                       </Button>
                     </Popconfirm>
-                  </Space>
+                  </>
                 ),
               },
             ]}
@@ -680,12 +758,7 @@ export function RegionsPage() {
             <Input />
           </Form.Item>
           <Form.Item name="status" label="状态">
-            <Select
-              options={[
-                { value: 'ACTIVE', label: '已启用' },
-                { value: 'DISABLED', label: '已停用' },
-              ]}
-            />
+            <Select options={[...STATUS_FILTER_OPTIONS]} />
           </Form.Item>
         </Form>
       </Modal>
@@ -793,12 +866,13 @@ export function OrganizationsPage() {
   })
 
   const allOrgs = allOrgsQ.data ?? []
-  const regions = regionsQ.data ?? []
+  const regions = useMemo(() => regionsQ.data ?? [], [regionsQ.data])
 
   return (
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
+        flushTable
         filters={
           <Flex justify="space-between" align="center" wrap gap={8}>
             <Space wrap>
@@ -842,10 +916,7 @@ export function OrganizationsPage() {
                   resetPage()
                 }}
                 allowClear
-                options={[
-                  { value: 'ACTIVE', label: '已启用' },
-                  { value: 'DISABLED', label: '已停用' },
-                ]}
+                options={[...STATUS_FILTER_OPTIONS]}
               />
               <Button
                 onClick={() => {
@@ -871,44 +942,53 @@ export function OrganizationsPage() {
           </Flex>
         }
         table={
-          <Table<OrgItem>
+          <WorkspaceTable<OrgItem>
             rowKey="id"
-            size="middle"
-            pagination={false}
             loading={orgsQ.isPending}
             dataSource={orgsQ.data?.records ?? []}
-            scroll={{ x: 1080 }}
             columns={[
               {
                 title: '组织名称',
                 dataIndex: 'name',
-                render: (v) => (
-                  <Space>
+                width: 190,
+                render: (v: string) => (
+                  <Space size={6}>
                     <BankOutlined style={{ color: '#315ACB' }} />
-                    <strong>{v}</strong>
+                    <WorkspaceEllipsisText value={v} strong maxWidth={150} />
                   </Space>
                 ),
               },
-              { title: '编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
-              { title: '所属区划', dataIndex: 'regionName', render: (v) => (v ? <Tag color="blue">{v}</Tag> : '—') },
-              { title: '法定代表人', dataIndex: 'legalRep', render: (v) => v || '—' },
+              { title: '组织编码', dataIndex: 'code', width: 130, code: true },
               {
-                title: '统一社会信用代码',
-                dataIndex: 'creditCode',
-                render: (v) => <span className="tq-mono">{v || '—'}</span>,
+                title: '所属区划',
+                dataIndex: 'regionName',
+                width: 130,
+                filterOptions: regions.map((r) => ({ label: r.name, value: r.name })),
+                render: (v: string | undefined) => (v ? <Tag color="blue" style={{ margin: 0 }}>{v}</Tag> : '—'),
+              },
+              { title: '法定代表人', dataIndex: 'legalRep', width: 115 },
+              { title: '统一社会信用代码', dataIndex: 'creditCode', width: 190, mono: true },
+              { title: '联系人', dataIndex: 'contactName', width: 110 },
+              { title: '联系电话', dataIndex: 'contactPhone', width: 145, mono: true },
+              {
+                title: '注册 / 办公地址',
+                dataIndex: 'address',
+                width: 220,
+                render: (v: string) => <WorkspaceEllipsisText value={v} maxWidth={200} />,
               },
               {
-                title: '联系人 / 电话',
-                key: 'contact',
-                render: (_, r) => `${r.contactName || '—'} / ${r.contactPhone || '—'}`,
+                title: '状态',
+                dataIndex: 'status',
+                width: 100,
+                filterOptions: STATUS_FILTER_OPTIONS,
+                render: statusTag,
               },
-              { title: '地址', dataIndex: 'address', ellipsis: true },
-              { title: '状态', dataIndex: 'status', render: statusTag },
               {
                 title: '操作',
                 key: 'actions',
+                isAction: true,
                 render: (_, r) => (
-                  <Space>
+                  <>
                     <Button
                       type="link"
                       size="small"
@@ -925,7 +1005,7 @@ export function OrganizationsPage() {
                         删除
                       </Button>
                     </Popconfirm>
-                  </Space>
+                  </>
                 ),
               },
             ]}
@@ -977,12 +1057,7 @@ export function OrganizationsPage() {
             <Input />
           </Form.Item>
           <Form.Item name="status" label="状态">
-            <Select
-              options={[
-                { value: 'ACTIVE', label: '已启用' },
-                { value: 'DISABLED', label: '已停用' },
-              ]}
-            />
+            <Select options={[...STATUS_FILTER_OPTIONS]} />
           </Form.Item>
         </Form>
       </Modal>
@@ -1042,8 +1117,8 @@ export function DepartmentsPage() {
     onError: (e: Error) => msg.error(e.message),
   })
 
-  const orgs = orgsQ.data ?? []
-  const allDepts = allDeptsQ.data ?? []
+  const orgs = useMemo(() => orgsQ.data ?? [], [orgsQ.data])
+  const allDepts = useMemo(() => allDeptsQ.data ?? [], [allDeptsQ.data])
 
   return (
     <div className="tq-page">
@@ -1081,6 +1156,7 @@ export function DepartmentsPage() {
         </Splitter.Panel>
         <Splitter.Panel className="tq-splitter-right">
           <WorkspaceList
+            flushTable
             filters={
               <Flex justify="space-between" align="center" wrap gap={8}>
                 <Space wrap>
@@ -1113,10 +1189,7 @@ export function DepartmentsPage() {
                       resetPage()
                     }}
                     allowClear
-                    options={[
-                      { value: 'ACTIVE', label: '已启用' },
-                      { value: 'DISABLED', label: '已停用' },
-                    ]}
+                    options={[...STATUS_FILTER_OPTIONS]}
                   />
                   <Button
                     onClick={() => {
@@ -1142,28 +1215,46 @@ export function DepartmentsPage() {
               </Flex>
             }
             table={
-              <Table<DeptItem>
+              <WorkspaceTable<DeptItem>
                 rowKey="id"
-                size="middle"
-                pagination={false}
                 loading={deptsQ.isPending}
                 dataSource={deptsQ.data?.records ?? []}
                 columns={[
-                  { title: '部门名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
-                  { title: '部门编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
-                  { title: '归属组织', dataIndex: 'orgName' },
+                  { title: '部门名称', dataIndex: 'name', width: 170, strong: true },
+                  { title: '部门编码', dataIndex: 'code', width: 140, code: true },
+                  {
+                    title: '归属组织',
+                    dataIndex: 'orgName',
+                    width: 170,
+                    filterOptions: orgs.map((o) => ({ label: o.name, value: o.name })),
+                  },
                   {
                     title: '上级部门',
                     dataIndex: 'parentId',
-                    render: (pid) => allDepts.find((x) => x.id === pid)?.name ?? '顶级部门',
+                    width: 160,
+                    sortValue: (r) => allDepts.find((x) => x.id === r.parentId)?.name ?? '',
+                    filterValue: (r) => allDepts.find((x) => x.id === r.parentId)?.name ?? '顶级部门',
+                    render: (pid: number | null) => (
+                      <WorkspaceEllipsisText
+                        value={allDepts.find((x) => x.id === pid)?.name ?? '顶级部门'}
+                        maxWidth={140}
+                      />
+                    ),
                   },
-                  { title: '负责人', dataIndex: 'managerName', render: (v) => v || '—' },
-                  { title: '状态', dataIndex: 'status', render: statusTag },
+                  { title: '负责人', dataIndex: 'managerName', width: 120 },
+                  {
+                    title: '状态',
+                    dataIndex: 'status',
+                    width: 100,
+                    filterOptions: STATUS_FILTER_OPTIONS,
+                    render: statusTag,
+                  },
                   {
                     title: '操作',
                     key: 'actions',
+                    isAction: true,
                     render: (_, r) => (
-                      <Space>
+                      <>
                         <Button
                           type="link"
                           size="small"
@@ -1180,7 +1271,7 @@ export function DepartmentsPage() {
                             删除
                           </Button>
                         </Popconfirm>
-                      </Space>
+                      </>
                     ),
                   },
                 ]}
@@ -1217,12 +1308,7 @@ export function DepartmentsPage() {
             <Input />
           </Form.Item>
           <Form.Item name="status" label="状态">
-            <Select
-              options={[
-                { value: 'ACTIVE', label: '已启用' },
-                { value: 'DISABLED', label: '已停用' },
-              ]}
-            />
+            <Select options={[...STATUS_FILTER_OPTIONS]} />
           </Form.Item>
         </Form>
       </Modal>
@@ -1287,6 +1373,7 @@ export function PositionsPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
+        flushTable
         filters={
           <Flex justify="space-between" align="center" wrap gap={8}>
             <Space wrap>
@@ -1333,10 +1420,7 @@ export function PositionsPage() {
                   resetPage()
                 }}
                 allowClear
-                options={[
-                  { value: 'ACTIVE', label: '已启用' },
-                  { value: 'DISABLED', label: '已停用' },
-                ]}
+                options={[...STATUS_FILTER_OPTIONS]}
               />
               <Button
                 onClick={() => {
@@ -1362,33 +1446,53 @@ export function PositionsPage() {
           </Flex>
         }
         table={
-          <Table<PositionItem>
+          <WorkspaceTable<PositionItem>
             rowKey="id"
-            size="middle"
-            pagination={false}
             loading={posQ.isPending}
             dataSource={posQ.data?.records ?? []}
             columns={[
-              { title: '岗位名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
-              { title: '岗位编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
+              { title: '岗位名称', dataIndex: 'name', width: 180, strong: true },
+              { title: '岗位编码', dataIndex: 'code', width: 150, code: true },
               {
                 title: '岗位序列',
                 dataIndex: 'sequence',
-                render: (v) => (
-                  <Tag color={v === 'MANAGEMENT' ? 'purple' : 'blue'}>
+                width: 160,
+                filterOptions: [
+                  { label: '基本序列', value: 'BASIC' },
+                  { label: '管理序列 (P6起)', value: 'MANAGEMENT' },
+                ],
+                render: (v: string) => (
+                  <Tag color={v === 'MANAGEMENT' ? 'purple' : 'blue'} style={{ margin: 0 }}>
                     {v === 'MANAGEMENT' ? '管理序列 (P6起)' : '基本序列'}
                   </Tag>
                 ),
               },
-              { title: '标准职级', dataIndex: 'grade', render: (v) => <Tag>{v}</Tag> },
-              { title: '所属部门', dataIndex: 'deptName', render: (v) => v || '—' },
-              { title: '在职人数', dataIndex: 'activeStaffCount', render: (n) => `${n} 人` },
-              { title: '状态', dataIndex: 'status', render: statusTag },
+              {
+                title: '标准职级',
+                dataIndex: 'grade',
+                width: 110,
+                render: (v: string) => <Tag style={{ margin: 0 }}>{v}</Tag>,
+              },
+              { title: '所属部门', dataIndex: 'deptName', width: 160 },
+              {
+                title: '在职人数',
+                dataIndex: 'activeStaffCount',
+                width: 115,
+                render: (n: number) => `${n} 人`,
+              },
+              {
+                title: '状态',
+                dataIndex: 'status',
+                width: 100,
+                filterOptions: STATUS_FILTER_OPTIONS,
+                render: statusTag,
+              },
               {
                 title: '操作',
                 key: 'actions',
+                isAction: true,
                 render: (_, r) => (
-                  <Space>
+                  <>
                     <Button
                       type="link"
                       size="small"
@@ -1405,7 +1509,7 @@ export function PositionsPage() {
                         删除
                       </Button>
                     </Popconfirm>
-                  </Space>
+                  </>
                 ),
               },
             ]}
@@ -1447,12 +1551,7 @@ export function PositionsPage() {
             </Form.Item>
           </Space>
           <Form.Item name="status" label="状态">
-            <Select
-              options={[
-                { value: 'ACTIVE', label: '已启用' },
-                { value: 'DISABLED', label: '已停用' },
-              ]}
-            />
+            <Select options={[...STATUS_FILTER_OPTIONS]} />
           </Form.Item>
         </Form>
       </Modal>

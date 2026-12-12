@@ -29,10 +29,15 @@ import {
   Splitter,
   Table,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd'
-import { WorkspaceList } from '@stellar-enclosure/stellar-enclosure-web-shared'
+import {
+  WorkspaceList,
+  WorkspaceOverflowTags,
+  WorkspaceTable,
+} from '@stellar-enclosure/stellar-enclosure-web-shared'
 import { useFeatureApi } from '../../api/tianquanClient'
 import { buildPageState, buildTablePagination, usePageState, type PageData } from './usePageQuery'
 import {
@@ -727,12 +732,20 @@ function RoleGrantModal({
                       {
                         title: '字段名称',
                         dataIndex: 'name',
-                        render: (v, f) => (
-                          <Space size={6}>
-                            <strong>{v}</strong>
-                            {f.sensitive && <Tag color="warning">敏感</Tag>}
-                          </Space>
-                        ),
+                        render: (v: string) => <strong>{v}</strong>,
+                      },
+                      {
+                        title: '敏感标记',
+                        dataIndex: 'sensitive',
+                        width: 90,
+                        render: (s: boolean) =>
+                          s ? (
+                            <Tag color="warning" style={{ margin: 0 }}>
+                              敏感
+                            </Tag>
+                          ) : (
+                            <Typography.Text type="secondary">普通</Typography.Text>
+                          ),
                       },
                       { title: '字段 Key', dataIndex: 'key', render: (v) => <Typography.Text code>{v}</Typography.Text> },
                       { title: '默认策略', dataIndex: 'defaultAccess', render: accessLevelLabel },
@@ -913,6 +926,7 @@ export function RolesAndGrantsPage() {
 
         <Splitter.Panel className="tq-splitter-right">
           <WorkspaceList
+            flushTable
             filters={
               <Flex justify="space-between" align="center" wrap gap={8}>
                 <Space wrap>
@@ -993,37 +1007,90 @@ export function RolesAndGrantsPage() {
               </Flex>
             }
             table={
-              <Table<RoleItem>
+              <WorkspaceTable<RoleItem>
                 rowKey="id"
-                size="middle"
-                pagination={false}
                 loading={rolesQ.isPending}
                 dataSource={rolesQ.data?.records ?? []}
-                scroll={{ x: 1020 }}
                 columns={[
+                  { title: '角色名称', dataIndex: 'name', width: 160, strong: true },
+                  { title: '角色编码', dataIndex: 'code', width: 160, code: true },
                   {
-                    title: '角色名称',
-                    dataIndex: 'name',
-                    render: (v, r) => (
-                      <div>
-                        <strong>{v}</strong>
-                        {r.parentRoleIds?.length > 0 && (
-                          <div style={{ fontSize: 11, color: '#315ACB' }}>继承 {r.parentRoleIds.length} 个角色</div>
-                        )}
-                      </div>
-                    ),
+                    title: '角色来源',
+                    dataIndex: 'originType',
+                    width: 115,
+                    filterOptions: [
+                      { label: '平台系统', value: 'PLATFORM' },
+                      { label: '系统预置', value: 'PRESET' },
+                      { label: '企业自定义', value: 'CUSTOM' },
+                    ],
+                    render: originTag,
                   },
-                  { title: '角色编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
-                  { title: '来源', dataIndex: 'originType', render: originTag },
-                  { title: '所属应用', dataIndex: 'appCode', render: (v) => <Tag>{v}</Tag> },
-                  { title: '已授权功能', key: 'grants', render: (_, r) => `${r.pageCount} 页面 · ${r.actionCount} 操作` },
-                  { title: '已绑职员', dataIndex: 'staffCount', render: (n) => `${n} 人` },
-                  { title: '职责说明', dataIndex: 'note', ellipsis: true },
+                  {
+                    title: '所属应用',
+                    dataIndex: 'appCode',
+                    width: 120,
+                    filterOptions: (appsQ.data ?? []).map((a) => ({ label: a.appCode, value: a.appCode })),
+                    render: (v: string) => <Tag style={{ margin: 0 }}>{v}</Tag>,
+                  },
+                  {
+                    title: '继承角色数',
+                    key: 'parentCount',
+                    width: 115,
+                    sortValue: (r) => r.parentRoleIds?.length ?? 0,
+                    filterValue: (r) => String(r.parentRoleIds?.length ?? 0),
+                    render: (_, r) =>
+                      r.parentRoleIds?.length ? (
+                        <Tag color="blue" style={{ margin: 0 }}>
+                          {r.parentRoleIds.length} 个
+                        </Tag>
+                      ) : (
+                        <Typography.Text type="secondary">0</Typography.Text>
+                      ),
+                  },
+                  {
+                    title: '授权页面数',
+                    dataIndex: 'pageCount',
+                    width: 115,
+                    render: (n: number) => `${n} 页`,
+                  },
+                  {
+                    title: '授权按钮数',
+                    dataIndex: 'actionCount',
+                    width: 115,
+                    render: (n: number) => `${n} 项`,
+                  },
+                  {
+                    title: '已绑职员数',
+                    dataIndex: 'staffCount',
+                    width: 115,
+                    render: (n: number) => `${n} 人`,
+                  },
+                  { title: '职责说明', dataIndex: 'note', width: 200 },
+                  {
+                    title: '状态',
+                    dataIndex: 'status',
+                    width: 100,
+                    filterOptions: [
+                      { label: '已启用', value: 'ACTIVE' },
+                      { label: '已停用', value: 'DISABLED' },
+                    ],
+                    render: (s: string) =>
+                      s === 'ACTIVE' ? (
+                        <Tag color="success" style={{ margin: 0 }}>
+                          已启用
+                        </Tag>
+                      ) : (
+                        <Tag color="error" style={{ margin: 0 }}>
+                          已停用
+                        </Tag>
+                      ),
+                  },
                   {
                     title: '操作',
                     key: 'actions',
+                    isAction: true,
                     render: (_, r) => (
-                      <Space>
+                      <>
                         <Button
                           type="link"
                           size="small"
@@ -1052,7 +1119,7 @@ export function RolesAndGrantsPage() {
                             </Button>
                           </Popconfirm>
                         )}
-                      </Space>
+                      </>
                     ),
                   },
                 ]}
@@ -1316,6 +1383,7 @@ export function UnifiedResourceCatalogPage() {
 
         <Splitter.Panel className="tq-splitter-right">
           <WorkspaceList
+            flushTable
             filters={
               <Flex justify="space-between" align="center" wrap gap={8}>
                 <Space wrap>
@@ -1372,53 +1440,65 @@ export function UnifiedResourceCatalogPage() {
               </Flex>
             }
             table={
-              <Table<CatalogMenu>
+              <WorkspaceTable<CatalogMenu>
                 rowKey="id"
-                size="middle"
-                pagination={false}
                 loading={appsQ.isPending}
                 dataSource={pagedMenus}
-                scroll={{ x: 1080 }}
                 columns={[
+                  { title: '页面名称', dataIndex: 'name', width: 150, strong: true },
                   {
-                    title: '页面 / 路由',
-                    width: 240,
-                    render: (_, m) => (
-                      <Space direction="vertical" size={2}>
-                        <Space size={6} wrap>
-                          <strong>{m.name}</strong>
-                          <Tag>{m.group}</Tag>
-                          {m.superOnly && <Tag color="error">平台专属</Tag>}
-                        </Space>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }} className="tq-mono">
-                          {m.code} · {m.route}
-                        </Typography.Text>
-                      </Space>
-                    ),
+                    title: '所属分组',
+                    dataIndex: 'group',
+                    width: 120,
+                    filterOptions: groupOptions.map((g) => ({ label: g.label, value: g.value })),
+                    render: (v: string) => <Tag style={{ margin: 0 }}>{v}</Tag>,
+                  },
+                  { title: '页面编码', dataIndex: 'code', width: 195, code: true },
+                  { title: '路由路径', dataIndex: 'route', width: 175, mono: true },
+                  {
+                    title: '可见范围',
+                    dataIndex: 'superOnly',
+                    width: 115,
+                    filterOptions: [
+                      { label: '平台专属', value: true },
+                      { label: '租户可用', value: false },
+                    ],
+                    render: (superOnly: boolean) =>
+                      superOnly ? (
+                        <Tag color="error" style={{ margin: 0 }}>
+                          平台专属
+                        </Tag>
+                      ) : (
+                        <Tag color="success" style={{ margin: 0 }}>
+                          租户可用
+                        </Tag>
+                      ),
                   },
                   {
-                    title: '操作 / 编辑按钮',
+                    title: '操作按钮',
+                    key: 'catalogActions',
+                    sortValue: (m) => m.actions.length,
+                    filterValue: (m) => m.actions.map((a) => `${a.name} ${a.code}`),
                     render: (_, m) => (
-                      <div className="tq-chip-wrap">
+                      <div className="tq-inline-btn-row">
                         {m.actions.map((a) => (
-                          <span key={a.id} className="tq-chip">
-                            <strong>{a.name}</strong>
-                            <span className="tq-mono" style={{ color: '#64748B' }}>
-                              {a.code}
+                          <Tooltip key={a.id} title={`权限编码: ${a.code}`}>
+                            <span className="tq-btn-pill">
+                              <strong>{a.name}</strong>
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={<EditOutlined />}
+                                onClick={() => {
+                                  actionForm.setFieldsValue(a)
+                                  setActionModal({ open: true, menuId: m.id, editing: a })
+                                }}
+                              />
+                              <Popconfirm title={`删除按钮「${a.name}」？`} onConfirm={() => delActionMut.mutate(a.id)}>
+                                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+                              </Popconfirm>
                             </span>
-                            <Button
-                              type="text"
-                              size="small"
-                              icon={<EditOutlined />}
-                              onClick={() => {
-                                actionForm.setFieldsValue(a)
-                                setActionModal({ open: true, menuId: m.id, editing: a })
-                              }}
-                            />
-                            <Popconfirm title={`删除按钮「${a.name}」？`} onConfirm={() => delActionMut.mutate(a.id)}>
-                              <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-                            </Popconfirm>
-                          </span>
+                          </Tooltip>
                         ))}
                         <Button
                           size="small"
@@ -1436,54 +1516,81 @@ export function UnifiedResourceCatalogPage() {
                   },
                   {
                     title: '业务字段',
+                    key: 'catalogFields',
+                    width: 280,
+                    sortValue: (m) => m.fields.length,
+                    filterValue: (m) => m.fields.map((f) => `${f.name} ${f.key}`),
                     render: (_, m) => (
-                      <div className="tq-chip-wrap">
-                        {m.fields.map((f) => (
-                          <span key={f.id} className="tq-chip">
-                            <strong>{f.name}</strong>
-                            {f.sensitive && (
-                              <Tag color="warning" style={{ margin: 0 }}>
-                                敏感
-                              </Tag>
-                            )}
-                            <span className="tq-mono" style={{ color: '#64748B' }}>
-                              {f.key}
-                            </span>
-                            <Tag style={{ margin: 0 }}>{accessLevelLabel(f.defaultAccess)}</Tag>
-                            <Button
-                              type="text"
-                              size="small"
-                              icon={<EditOutlined />}
-                              onClick={() => {
-                                fieldForm.setFieldsValue(f)
-                                setFieldModal({ open: true, menuId: m.id, editing: f })
-                              }}
-                            />
-                            <Popconfirm title={`删除字段「${f.name}」？`} onConfirm={() => delFieldMut.mutate(f.id)}>
-                              <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-                            </Popconfirm>
-                          </span>
-                        ))}
-                        <Button
-                          size="small"
-                          type="dashed"
-                          icon={<PlusOutlined />}
-                          onClick={() => {
-                            fieldForm.resetFields()
-                            fieldForm.setFieldsValue({ sensitive: false, defaultAccess: 'WRITABLE' })
-                            setFieldModal({ open: true, menuId: m.id, editing: null })
-                          }}
-                        >
-                          字段
-                        </Button>
-                      </div>
+                      <WorkspaceOverflowTags
+                        maxVisible={2}
+                        alwaysShowPopover={m.fields.length > 0}
+                        emptyText="暂无字段"
+                        popoverTitle={`业务字段 (${m.fields.length})`}
+                        items={m.fields.map((f) => ({
+                          key: f.id,
+                          label: f.name,
+                          color: f.sensitive ? 'warning' : undefined,
+                        }))}
+                        renderPopoverContent={() => (
+                          <div className="tq-popover-list">
+                            {m.fields.map((f) => (
+                              <div key={f.id} className="tq-popover-row">
+                                <Space size={6}>
+                                  <strong>{f.name}</strong>
+                                  {f.sensitive && (
+                                    <Tag color="warning" style={{ margin: 0 }}>
+                                      敏感
+                                    </Tag>
+                                  )}
+                                  <span className="tq-mono" style={{ color: '#64748B' }}>
+                                    {f.key}
+                                  </span>
+                                  <Tag style={{ margin: 0 }}>{accessLevelLabel(f.defaultAccess)}</Tag>
+                                </Space>
+                                <Space size={2}>
+                                  <Button
+                                    type="text"
+                                    size="small"
+                                    icon={<EditOutlined />}
+                                    onClick={() => {
+                                      fieldForm.setFieldsValue(f)
+                                      setFieldModal({ open: true, menuId: m.id, editing: f })
+                                    }}
+                                  />
+                                  <Popconfirm
+                                    title={`删除字段「${f.name}」？`}
+                                    onConfirm={() => delFieldMut.mutate(f.id)}
+                                  >
+                                    <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+                                  </Popconfirm>
+                                </Space>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        extraInline={
+                          <Button
+                            size="small"
+                            type="dashed"
+                            icon={<PlusOutlined />}
+                            onClick={() => {
+                              fieldForm.resetFields()
+                              fieldForm.setFieldsValue({ sensitive: false, defaultAccess: 'WRITABLE' })
+                              setFieldModal({ open: true, menuId: m.id, editing: null })
+                            }}
+                          >
+                            字段
+                          </Button>
+                        }
+                      />
                     ),
                   },
                   {
                     title: '操作',
-                    width: 120,
+                    key: 'actions',
+                    isAction: true,
                     render: (_, m) => (
-                      <Space size={4}>
+                      <>
                         <Button
                           type="link"
                           size="small"
@@ -1502,7 +1609,7 @@ export function UnifiedResourceCatalogPage() {
                             删除
                           </Button>
                         </Popconfirm>
-                      </Space>
+                      </>
                     ),
                   },
                 ]}

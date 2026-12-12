@@ -24,26 +24,56 @@ import {
   Select,
   Space,
   Splitter,
-  Table,
   Tag,
   Tree,
   Typography,
   message,
   type TreeDataNode,
 } from 'antd'
-import { WorkspaceList } from '@stellar-enclosure/stellar-enclosure-web-shared'
+import {
+  WorkspaceList,
+  WorkspaceOverflowTags,
+  WorkspaceTable,
+} from '@stellar-enclosure/stellar-enclosure-web-shared'
 import { useFeatureApi } from '../../api/tianquanClient'
 import { AttachmentListUploader, AvatarUploader } from './AttachmentUploader'
 import { buildPageState, buildTablePagination, usePageState, type PageData } from './usePageQuery'
 import type {
+  BankCardItem,
   DeptItem,
   EmpNoRule,
+  IdentityDocItem,
   OrgItem,
   PositionItem,
   RoleItem,
   StaffItem,
   UserItem,
 } from './types'
+
+const USER_STATUS_OPTIONS = [
+  { label: '已启用', value: 'ACTIVE' },
+  { label: '已停用', value: 'DISABLED' },
+] as const
+
+const STAFF_STATUS_OPTIONS = [
+  { label: '在职', value: 'ACTIVE' },
+  { label: '已离职归档', value: 'ARCHIVED' },
+] as const
+
+const GENDER_OPTIONS = [
+  { label: '男', value: 'MALE' },
+  { label: '女', value: 'FEMALE' },
+  { label: '保密', value: 'UNDISCLOSED' },
+] as const
+
+const genderLabel = (gender?: string) =>
+  gender === 'MALE' ? '男' : gender === 'FEMALE' ? '女' : '保密'
+
+function maskCardNo(cardNo?: string): string {
+  if (!cardNo) return '—'
+  if (cardNo.length <= 8) return cardNo
+  return `${cardNo.slice(0, 4)} **** **** ${cardNo.slice(-4)}`
+}
 
 // ============================================================================
 // 6. 用户管理 (/iam/users)
@@ -97,6 +127,7 @@ export function UsersPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
+        flushTable
         filters={
           <Flex justify="space-between" align="center" wrap gap={8}>
             <Space wrap>
@@ -149,10 +180,7 @@ export function UsersPage() {
                   resetPage()
                 }}
                 allowClear
-                options={[
-                  { value: 'ACTIVE', label: '已启用' },
-                  { value: 'DISABLED', label: '已停用' },
-                ]}
+                options={[...USER_STATUS_OPTIONS]}
               />
               <Button
                 onClick={() => {
@@ -178,68 +206,129 @@ export function UsersPage() {
           </Flex>
         }
         table={
-          <Table<UserItem>
+          <WorkspaceTable<UserItem>
             rowKey="id"
-            size="middle"
-            pagination={false}
             loading={usersQ.isPending}
             dataSource={usersQ.data?.records ?? []}
-            scroll={{ x: 1040 }}
             columns={[
               {
-                title: '用户',
-                key: 'user',
-                render: (_, r) => (
-                  <Space>
-                    <Avatar src={r.avatarUrl || undefined} icon={<UserOutlined />} size="small" />
-                    <div>
-                      <strong>{r.realName}</strong>
-                      <div className="tq-mono" style={{ color: '#64748B' }}>
-                        {r.username}
-                      </div>
-                    </div>
-                  </Space>
-                ),
+                title: '头像',
+                dataIndex: 'avatarUrl',
+                width: 68,
+                sortable: false,
+                columnFilter: 'none',
+                render: (v: string) => <Avatar src={v || undefined} icon={<UserOutlined />} size="small" />,
               },
+              { title: '登录账号', dataIndex: 'username', width: 140, code: true },
+              { title: '真实姓名', dataIndex: 'realName', width: 120, strong: true },
               {
-                title: '性别 / 民族',
-                key: 'gen',
-                render: (_, r) =>
-                  `${r.gender === 'MALE' ? '男' : r.gender === 'FEMALE' ? '女' : '保密'} · ${r.ethnicity || '—'}`,
+                title: '性别',
+                dataIndex: 'gender',
+                width: 86,
+                filterOptions: GENDER_OPTIONS,
+                render: (g: string) => genderLabel(g),
               },
-              { title: '手机号', dataIndex: 'mobile', render: (v) => <span className="tq-mono">{v || '—'}</span> },
-              { title: '邮箱', dataIndex: 'email', render: (v) => v || '—' },
+              { title: '民族 / 种族', dataIndex: 'ethnicity', width: 115 },
+              { title: '手机号', dataIndex: 'mobile', width: 145, mono: true },
+              { title: '邮箱', dataIndex: 'email', width: 200 },
               {
                 title: '国籍与法定证件',
                 dataIndex: 'identityDocs',
-                render: (docs: UserItem['identityDocs']) =>
-                  docs?.length ? (
-                    <Space size={[4, 4]} wrap>
-                      {docs.map((d, i) => (
-                        <Tag color="blue" key={i}>
-                          {d.country}
-                        </Tag>
-                      ))}
-                    </Space>
-                  ) : (
-                    '—'
-                  ),
+                width: 190,
+                sortValue: (r) => r.identityDocs?.length ?? 0,
+                filterValue: (r) => (r.identityDocs ?? []).map((d) => d.country),
+                render: (docs: IdentityDocItem[]) => {
+                  const list = docs ?? []
+                  return (
+                    <WorkspaceOverflowTags
+                      maxVisible={2}
+                      alwaysShowPopover={list.length > 0}
+                      popoverTitle={`国籍与法定证件 (${list.length})`}
+                      items={list.map((d, idx) => ({
+                        key: `${d.country}-${idx}`,
+                        label: d.country,
+                        color: 'blue',
+                      }))}
+                      renderPopoverContent={() => (
+                        <div className="tq-popover-list">
+                          {list.map((d, idx) => (
+                            <div key={idx} className="tq-popover-row">
+                              <Space size={6}>
+                                <Tag color="blue" style={{ margin: 0 }}>
+                                  {d.country}
+                                </Tag>
+                                <span>{d.nationalityType || '国籍'}</span>
+                              </Space>
+                              <span className="tq-mono" style={{ color: '#64748B' }}>
+                                {[
+                                  d.idCardNo ? `证件:${d.idCardNo}` : '',
+                                  d.passportNo ? `护照:${d.passportNo}` : '',
+                                  d.validUntil ? `至${d.validUntil}` : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ') || '已登记'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    />
+                  )
+                },
               },
               {
                 title: '银行卡',
                 dataIndex: 'bankCards',
-                render: (c: UserItem['bankCards']) => (c?.length ? `${c.length} 张` : '—'),
+                width: 170,
+                sortValue: (r) => r.bankCards?.length ?? 0,
+                filterValue: (r) => (r.bankCards ?? []).map((c) => c.bankName),
+                render: (cards: BankCardItem[]) => {
+                  const list = cards ?? []
+                  return (
+                    <WorkspaceOverflowTags
+                      maxVisible={1}
+                      alwaysShowPopover={list.length > 0}
+                      popoverTitle={`银行卡 (${list.length})`}
+                      items={list.map((c, idx) => ({
+                        key: `${c.bankName}-${idx}`,
+                        label: c.bankName,
+                      }))}
+                      renderPopoverContent={() => (
+                        <div className="tq-popover-list">
+                          {list.map((c, idx) => (
+                            <div key={idx} className="tq-popover-row">
+                              <strong>{c.bankName}</strong>
+                              <span className="tq-mono">{maskCardNo(c.cardNo)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    />
+                  )
+                },
               },
               {
                 title: '状态',
                 dataIndex: 'status',
-                render: (s) => (s === 'ACTIVE' ? <Tag color="success">已启用</Tag> : <Tag color="error">已停用</Tag>),
+                width: 100,
+                filterOptions: USER_STATUS_OPTIONS,
+                render: (s: string) =>
+                  s === 'ACTIVE' ? (
+                    <Tag color="success" style={{ margin: 0 }}>
+                      已启用
+                    </Tag>
+                  ) : (
+                    <Tag color="error" style={{ margin: 0 }}>
+                      已停用
+                    </Tag>
+                  ),
               },
               {
                 title: '操作',
                 key: 'actions',
+                isAction: true,
                 render: (_, r) => (
-                  <Space>
+                  <>
                     <Button
                       type="link"
                       size="small"
@@ -255,11 +344,13 @@ export function UsersPage() {
                       type="link"
                       size="small"
                       danger={r.status === 'ACTIVE'}
-                      onClick={() => statusMut.mutate({ id: r.id, status: r.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' })}
+                      onClick={() =>
+                        statusMut.mutate({ id: r.id, status: r.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' })
+                      }
                     >
                       {r.status === 'ACTIVE' ? '停用' : '启用'}
                     </Button>
-                  </Space>
+                  </>
                 ),
               },
             ]}
@@ -286,13 +377,7 @@ export function UsersPage() {
               <Input />
             </Form.Item>
             <Form.Item name="gender" label="性别">
-              <Select
-                options={[
-                  { value: 'MALE', label: '男' },
-                  { value: 'FEMALE', label: '女' },
-                  { value: 'UNDISCLOSED', label: '保密' },
-                ]}
-              />
+              <Select options={[...GENDER_OPTIONS]} />
             </Form.Item>
             <Form.Item name="ethnicity" label="民族 / 种族">
               <Input placeholder="如：汉族" />
@@ -335,7 +420,12 @@ export function UsersPage() {
                       </Form.Item>
                     </div>
                     <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-                      <Form.Item {...f} name={[f.name, 'note']} label="备注" style={{ flex: 1, marginBottom: 0, width: 520 }}>
+                      <Form.Item
+                        {...f}
+                        name={[f.name, 'note']}
+                        label="备注"
+                        style={{ flex: 1, marginBottom: 0, width: 520 }}
+                      >
                         <Input placeholder="填写签发机关或说明" />
                       </Form.Item>
                       <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(f.name)}>
@@ -382,7 +472,12 @@ export function UsersPage() {
                       </Form.Item>
                     </div>
                     <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-                      <Form.Item {...f} name={[f.name, 'note']} label="备注" style={{ flex: 1, marginBottom: 0, width: 520 }}>
+                      <Form.Item
+                        {...f}
+                        name={[f.name, 'note']}
+                        label="备注"
+                        style={{ flex: 1, marginBottom: 0, width: 520 }}
+                      >
                         <Input placeholder="如：工资卡 / 报销卡" />
                       </Form.Item>
                       <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(f.name)}>
@@ -585,6 +680,7 @@ export function StaffsPage() {
 
         <Splitter.Panel className="tq-splitter-right">
           <WorkspaceList
+            flushTable
             filters={
               <Flex justify="space-between" align="center" wrap gap={8}>
                 <Space wrap>
@@ -617,10 +713,7 @@ export function StaffsPage() {
                       resetPage()
                     }}
                     allowClear
-                    options={[
-                      { value: 'ACTIVE', label: '在职' },
-                      { value: 'ARCHIVED', label: '已离职归档' },
-                    ]}
+                    options={[...STAFF_STATUS_OPTIONS]}
                   />
                   <Button
                     onClick={() => {
@@ -668,74 +761,89 @@ export function StaffsPage() {
               </Flex>
             }
             table={
-              <Table<StaffItem>
+              <WorkspaceTable<StaffItem>
                 rowKey="id"
-                size="middle"
-                pagination={false}
                 loading={staffsQ.isPending}
                 dataSource={staffsQ.data?.records ?? []}
-                scroll={{ x: 1120 }}
                 columns={[
+                  { title: '工号', dataIndex: 'empNo', width: 130, code: true, strong: true },
+                  { title: '职员姓名', dataIndex: 'name', width: 120, strong: true },
+                  { title: '关联账号', dataIndex: 'username', width: 140, mono: true },
                   {
-                    title: '工号',
-                    dataIndex: 'empNo',
-                    render: (v) => <Typography.Text code strong>{v}</Typography.Text>,
+                    title: '主组织',
+                    dataIndex: 'orgName',
+                    width: 160,
+                    filterOptions: orgs.map((o) => ({ label: o.name, value: o.name })),
                   },
                   {
-                    title: '姓名 / 账号',
-                    key: 'name',
-                    render: (_, r) => (
-                      <div>
-                        <strong>{r.name}</strong>
-                        <div className="tq-mono" style={{ color: '#64748B' }}>
-                          {r.username}
-                        </div>
-                      </div>
-                    ),
+                    title: '主部门',
+                    dataIndex: 'deptName',
+                    width: 150,
+                    filterOptions: depts.map((d) => ({ label: d.name, value: d.name })),
                   },
-                  {
-                    title: '主组织 / 部门',
-                    key: 'org',
-                    render: (_, r) => `${r.orgName || '—'} / ${r.deptName || '—'}`,
-                  },
-                  { title: '主岗位', dataIndex: 'positionName', render: (v) => v || '—' },
+                  { title: '主岗位', dataIndex: 'positionName', width: 150 },
                   {
                     title: '已绑定角色',
                     dataIndex: 'roles',
-                    render: (roles: StaffItem['roles']) =>
-                      roles?.length ? (
-                        <Space size={[4, 4]} wrap>
-                          {roles.map((rl) => (
-                            <Tag color="processing" key={rl.id}>
-                              {rl.name}
-                            </Tag>
-                          ))}
-                        </Space>
+                    width: 210,
+                    sortValue: (r) => r.roles?.length ?? 0,
+                    filterValue: (r) => (r.roles ?? []).map((x) => x.name),
+                    render: (roles: StaffItem['roles']) => {
+                      const list = roles ?? []
+                      return list.length ? (
+                        <WorkspaceOverflowTags
+                          maxVisible={2}
+                          alwaysShowPopover
+                          popoverTitle={`已绑定角色 (${list.length})`}
+                          items={list.map((rl) => ({
+                            key: rl.id,
+                            label: rl.name,
+                            detail: `(${rl.code})`,
+                            color: 'processing',
+                          }))}
+                        />
                       ) : (
                         <Typography.Text type="secondary">未绑定</Typography.Text>
-                      ),
+                      )
+                    },
                   },
+                  { title: '入职日期', dataIndex: 'hireDate', width: 120, mono: true },
                   {
-                    title: '入职 / 离职日期',
-                    key: 'dates',
-                    render: (_, r) => (
-                      <div style={{ fontSize: 12 }}>
-                        {r.hireDate || '—'}
-                        {r.leaveDate ? <div style={{ color: '#CF1322' }}>离职: {r.leaveDate}</div> : null}
-                      </div>
-                    ),
+                    title: '离职日期',
+                    dataIndex: 'leaveDate',
+                    width: 120,
+                    mono: true,
+                    render: (v: string) =>
+                      v ? (
+                        <span className="tq-mono" style={{ color: '#CF1322' }}>
+                          {v}
+                        </span>
+                      ) : (
+                        <Typography.Text type="secondary">—</Typography.Text>
+                      ),
                   },
                   {
                     title: '状态',
                     dataIndex: 'status',
-                    render: (s) =>
-                      s === 'ACTIVE' ? <Tag color="success">在职</Tag> : <Tag color="warning">已离职归档</Tag>,
+                    width: 110,
+                    filterOptions: STAFF_STATUS_OPTIONS,
+                    render: (s: string) =>
+                      s === 'ACTIVE' ? (
+                        <Tag color="success" style={{ margin: 0 }}>
+                          在职
+                        </Tag>
+                      ) : (
+                        <Tag color="warning" style={{ margin: 0 }}>
+                          已离职归档
+                        </Tag>
+                      ),
                   },
                   {
                     title: '操作',
                     key: 'actions',
+                    isAction: true,
                     render: (_, r) => (
-                      <Space>
+                      <>
                         <Button
                           type="link"
                           size="small"
@@ -763,7 +871,7 @@ export function StaffsPage() {
                             离职归档
                           </Button>
                         )}
-                      </Space>
+                      </>
                     ),
                   },
                 ]}
