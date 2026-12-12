@@ -1,28 +1,40 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ApartmentOutlined,
+  AppstoreOutlined,
+  BankOutlined,
   DeleteOutlined,
   EditOutlined,
+  EnvironmentOutlined,
+  FolderOutlined,
   PlusOutlined,
   SafetyCertificateOutlined,
+  SyncOutlined,
 } from '@ant-design/icons'
 import {
   Alert,
   Button,
   Card,
   Checkbox,
+  Flex,
   Form,
   Input,
+  Menu,
   Modal,
   Popconfirm,
+  Segmented,
   Select,
   Space,
+  Splitter,
   Table,
   Tag,
   Typography,
   message,
 } from 'antd'
+import { WorkspaceList } from '@stellar-enclosure/stellar-enclosure-web-shared'
 import { useFeatureApi } from '../../api/tianquanClient'
+import { buildPageState, buildTablePagination, usePageState, type PageData } from './usePageQuery'
 import {
   BUTTON_SCOPE_OPTIONS,
   FIELD_ACCESS_OPTIONS,
@@ -53,7 +65,7 @@ const originTag = (origin: RoleItem['originType']) => {
 }
 
 // ============================================================================
-// Stacked Scope Picker Modal (二层双树范围弹窗：部门树 + 监管区划树，实时解析区划→关联组织)
+// Stacked Scope Picker Modal (部门树 + 监管区划树，实时解析区划→关联组织)
 // ============================================================================
 function ScopePickerModal({
   open,
@@ -134,19 +146,30 @@ function ScopePickerModal({
           <Card size="small" title="组织 / 部门树" styles={{ body: { maxHeight: 240, overflowY: 'auto' } }}>
             {orgs.map((o) => (
               <div key={o.id} style={{ marginBottom: 8 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>🏢 {o.name}</div>
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>
+                  <Space size={6}>
+                    <BankOutlined style={{ color: '#315ACB' }} />
+                    <span>{o.name}</span>
+                  </Space>
+                </div>
                 {depts
                   .filter((d) => d.orgId === o.id)
                   .map((d) => {
                     const blocked = Boolean(allowedKeys && !allowedKeys.has(`DEPT:${d.id}`))
                     return (
-                      <div key={d.id} style={{ paddingLeft: 16, marginBottom: 4 }}>
+                      <div key={d.id} style={{ paddingLeft: 18, marginBottom: 4 }}>
                         <Checkbox
                           disabled={blocked}
                           checked={hasTarget('DEPT', d.id)}
                           onChange={(e) => toggleTarget('DEPT', d.id, e.target.checked)}
                         >
-                          📁 {d.name} <span className="tq-mono" style={{ color: '#64748B' }}>{d.code}</span>
+                          <Space size={4}>
+                            <ApartmentOutlined style={{ color: '#64748B' }} />
+                            <span>{d.name}</span>
+                            <span className="tq-mono" style={{ color: '#64748B' }}>
+                              {d.code}
+                            </span>
+                          </Space>
                         </Checkbox>
                       </div>
                     )
@@ -165,7 +188,13 @@ function ScopePickerModal({
                   checked={hasTarget('REGION', r.id)}
                   onChange={(e) => toggleTarget('REGION', r.id, e.target.checked)}
                 >
-                  📍 {r.name} <span className="tq-mono" style={{ color: '#64748B' }}>{r.code}</span>
+                  <Space size={4}>
+                    <EnvironmentOutlined style={{ color: '#315ACB' }} />
+                    <span>{r.name}</span>
+                    <span className="tq-mono" style={{ color: '#64748B' }}>
+                      {r.code}
+                    </span>
+                  </Space>
                 </Checkbox>
               </div>
             )
@@ -206,7 +235,7 @@ function ScopePickerModal({
           <Alert
             type="info"
             style={{ marginTop: 10 }}
-            message={`区划 → 关联组织解析（业务表无 region_id）：${
+            message={`区划关联组织：${
               resolvedOrgsQ.data?.length
                 ? resolvedOrgsQ.data.map((o) => `${o.name} (${o.code})`).join('、')
                 : '所选区划暂无绑定组织'
@@ -219,7 +248,7 @@ function ScopePickerModal({
 }
 
 // ============================================================================
-// Role Grant Modal (正常舒适尺寸 1040px · 页面=查询 · 按钮范围 <= 页面范围 + 自动缩容 · 全字段配置)
+// Role Grant Modal (1040px · 页面=查询 · 按钮范围 <= 页面范围 + 自动缩容 · 全字段配置)
 // ============================================================================
 function RoleGrantModal({
   role,
@@ -234,7 +263,9 @@ function RoleGrantModal({
   const [appCode, setAppCode] = useState<string>('tianquan')
   const [activeMenuId, setActiveMenuId] = useState<number | null>(null)
   const [draftPages, setDraftPages] = useState<Record<string, { scope: DataScopeType; targets: ScopeTarget[] }>>({})
-  const [draftActions, setDraftActions] = useState<Record<string, { scope: ButtonDataScopeType; targets: ScopeTarget[] }>>({})
+  const [draftActions, setDraftActions] = useState<
+    Record<string, { scope: ButtonDataScopeType; targets: ScopeTarget[] }>
+  >({})
   const [draftFields, setDraftFields] = useState<Record<string, FieldAccessLevel>>({})
   const [initializedFor, setInitializedFor] = useState<number | null>(null)
   const [pickerState, setPickerState] = useState<{
@@ -256,9 +287,21 @@ function RoleGrantModal({
     enabled: Boolean(role),
     queryFn: () => api.request<RoleGrantResponse>(`/api/v1/tianquan/roles/${role!.id}/grants`),
   })
-  const orgsQ = useQuery({ queryKey: ['tq', 'orgs-all'], enabled: Boolean(role), queryFn: () => api.request<OrgItem[]>('/api/v1/tianquan/organizations') })
-  const deptsQ = useQuery({ queryKey: ['tq', 'depts-all'], enabled: Boolean(role), queryFn: () => api.request<DeptItem[]>('/api/v1/tianquan/departments') })
-  const regionsQ = useQuery({ queryKey: ['tq', 'regions-all'], enabled: Boolean(role), queryFn: () => api.request<RegionItem[]>('/api/v1/tianquan/regions') })
+  const orgsQ = useQuery({
+    queryKey: ['tq', 'orgs-all'],
+    enabled: Boolean(role),
+    queryFn: () => api.request<OrgItem[]>('/api/v1/tianquan/organizations'),
+  })
+  const deptsQ = useQuery({
+    queryKey: ['tq', 'depts-all'],
+    enabled: Boolean(role),
+    queryFn: () => api.request<DeptItem[]>('/api/v1/tianquan/departments'),
+  })
+  const regionsQ = useQuery({
+    queryKey: ['tq', 'regions-all'],
+    enabled: Boolean(role),
+    queryFn: () => api.request<RegionItem[]>('/api/v1/tianquan/regions'),
+  })
 
   if (role && grantsQ.data && initializedFor !== role.id) {
     setInitializedFor(role.id)
@@ -280,7 +323,8 @@ function RoleGrantModal({
       if (res?.shrunkActions?.length) notes.push(`自动缩容按钮：${res.shrunkActions.join('、')}`)
       if (res?.cascadedRoles?.length) notes.push(`级联裁剪下级角色：${res.cascadedRoles.join('、')}`)
       msg.success(notes.length ? `权限已保存（${notes.join('；')}）` : '角色权限已保存')
-      void qc.invalidateQueries({ queryKey: ['tq', 'roles'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'roles-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'roles-all'] })
       setInitializedFor(null)
       onClose()
     },
@@ -329,7 +373,12 @@ function RoleGrantModal({
         if (!isScopeWithin(cfg.scope, nextScope)) {
           next[k] = { scope: 'FOLLOW_PAGE', targets: [] }
           shrunk.push(act.name)
-        } else if ((nextScope === 'REGION' || nextScope === 'CUSTOM') && cfg.scope === nextScope && nextTargets.length > 0 && cfg.targets.length > 0) {
+        } else if (
+          (nextScope === 'REGION' || nextScope === 'CUSTOM') &&
+          cfg.scope === nextScope &&
+          nextTargets.length > 0 &&
+          cfg.targets.length > 0
+        ) {
           const allowed = new Set(nextTargets.map((t) => `${t.type}:${t.id}`))
           const kept = cfg.targets.filter((t) => allowed.has(`${t.type}:${t.id}`))
           if (kept.length !== cfg.targets.length) {
@@ -384,7 +433,9 @@ function RoleGrantModal({
       <Modal
         title={
           <Space>
-            <span>{readonly ? '查看权限' : '配置权限'} · {role?.name}</span>
+            <span>
+              {readonly ? '查看权限' : '配置权限'} · {role?.name}
+            </span>
             {role && originTag(role.originType)}
           </Space>
         }
@@ -398,24 +449,21 @@ function RoleGrantModal({
         okText="保存权限配置"
         okButtonProps={{ style: readonly ? { display: 'none' } : undefined, loading: saveMut.isPending }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-          <Space wrap size={6}>
-            <Typography.Text strong>已开通应用：</Typography.Text>
-            {apps.map((a) => (
-              <Button
-                key={a.appCode}
-                size="small"
-                type={a.appCode === curApp?.appCode ? 'primary' : 'default'}
-                onClick={() => { setAppCode(a.appCode); setActiveMenuId(null) }}
-              >
-                {a.appName}
-              </Button>
-            ))}
-          </Space>
+        <Flex justify="space-between" align="center" wrap gap={8} style={{ marginBottom: 12 }}>
+          {apps.length > 0 && (
+            <Segmented
+              value={curApp?.appCode}
+              options={apps.map((a) => ({ label: a.appName, value: a.appCode }))}
+              onChange={(val) => {
+                setAppCode(String(val))
+                setActiveMenuId(null)
+              }}
+            />
+          )}
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             已授权页面 {Object.keys(draftPages).length} · 操作按钮 {Object.keys(draftActions).length}
           </Typography.Text>
-        </div>
+        </Flex>
 
         <div className="tq-grant-split">
           <div className="tq-grant-pane">
@@ -429,7 +477,7 @@ function RoleGrantModal({
                   return (
                     <div
                       key={m.id}
-                      className={`tq-tree-node ${activeMenu?.id === m.id ? 'active' : ''}`}
+                      className={`tq-grant-node ${activeMenu?.id === m.id ? 'active' : ''}`}
                       onClick={() => setActiveMenuId(m.id)}
                     >
                       <Space size={6}>
@@ -444,7 +492,11 @@ function RoleGrantModal({
                         />
                         <span>{m.name}</span>
                       </Space>
-                      {inh && <Tag color="processing" style={{ margin: 0, fontSize: 11 }}>继承</Tag>}
+                      {inh && (
+                        <Tag color="processing" style={{ margin: 0, fontSize: 11 }}>
+                          继承
+                        </Tag>
+                      )}
                     </div>
                   )
                 })}
@@ -454,20 +506,31 @@ function RoleGrantModal({
 
           <div className="tq-grant-right">
             {!activeMenu ? (
-              <Card><Typography.Text type="secondary">该应用下暂无可配置页面</Typography.Text></Card>
+              <Card>
+                <Typography.Text type="secondary">该应用下暂无可配置页面</Typography.Text>
+              </Card>
             ) : (
               <>
                 <Card
                   size="small"
-                  title={<span>① 页面与查询权限 · {activeMenu.name} <span className="tq-mono" style={{ color: '#64748B', fontWeight: 400 }}>{activeMenu.route}</span></span>}
+                  title={
+                    <Space size={8}>
+                      <span>① 页面与查询权限 · {activeMenu.name}</span>
+                      <Typography.Text code>{activeMenu.route}</Typography.Text>
+                    </Space>
+                  }
                   extra={
-                    <Checkbox disabled={readonly} checked={pageOn} onChange={(e) => toggleMenu(activeMenu, e.target.checked)}>
-                      允许访问并查询该页面
+                    <Checkbox
+                      disabled={readonly}
+                      checked={pageOn}
+                      onChange={(e) => toggleMenu(activeMenu, e.target.checked)}
+                    >
+                      允许访问并查询
                     </Checkbox>
                   }
                 >
                   <Space wrap align="center">
-                    <Typography.Text type="secondary">页面查询数据范围 (Query DataScope)：</Typography.Text>
+                    <Typography.Text type="secondary">页面查询范围：</Typography.Text>
                     <Select
                       size="small"
                       style={{ width: 220 }}
@@ -526,7 +589,6 @@ function RoleGrantModal({
                 <Card
                   size="small"
                   title={`② 操作 / 编辑按钮权限 (${activeMenu.actions.length})`}
-                  extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>严格 ≤ 页面查询范围；收窄页面范围自动缩容</Typography.Text>}
                   styles={{ body: { padding: 0 } }}
                 >
                   <Table<CatalogAction>
@@ -540,7 +602,8 @@ function RoleGrantModal({
                         width: 56,
                         render: (_, act) => {
                           const ak = String(act.id)
-                          const checked = Boolean(draftActions[ak]) || (grants?.inheritedActions?.[ak]?.length ?? 0) > 0
+                          const checked =
+                            Boolean(draftActions[ak]) || (grants?.inheritedActions?.[ak]?.length ?? 0) > 0
                           return (
                             <Checkbox
                               disabled={readonly}
@@ -564,13 +627,19 @@ function RoleGrantModal({
                         },
                       },
                       { title: '按钮名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
-                      { title: '权限编码', dataIndex: 'code', render: (v) => <span className="tq-mono">{v}</span> },
+                      { title: '权限编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
                       {
                         title: '操作数据范围（≤ 页面范围）',
                         render: (_, act) => {
                           const ak = String(act.id)
                           const cfg = draftActions[ak]
-                          if (!cfg) return <Typography.Text type="secondary" style={{ fontSize: 12 }}>勾选左侧即可授权</Typography.Text>
+                          if (!cfg) {
+                            return (
+                              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                未勾选
+                              </Typography.Text>
+                            )
+                          }
                           return (
                             <Select
                               size="small"
@@ -646,7 +715,7 @@ function RoleGrantModal({
 
                 <Card
                   size="small"
-                  title={`③ 列表 / 详情全部字段权限 (${activeMenu.fields.length})`}
+                  title={`③ 列表 / 详情字段权限 (${activeMenu.fields.length})`}
                   styles={{ body: { padding: 0 } }}
                 >
                   <Table<CatalogField>
@@ -665,7 +734,7 @@ function RoleGrantModal({
                           </Space>
                         ),
                       },
-                      { title: '字段 Key', dataIndex: 'key', render: (v) => <span className="tq-mono">{v}</span> },
+                      { title: '字段 Key', dataIndex: 'key', render: (v) => <Typography.Text code>{v}</Typography.Text> },
                       { title: '默认策略', dataIndex: 'defaultAccess', render: accessLevelLabel },
                       {
                         title: '当前角色字段权限',
@@ -721,7 +790,7 @@ function RoleGrantModal({
 }
 
 // ============================================================================
-// 8. 角色与权限 (/iam/roles)
+// 8. 角色与权限 (/iam/roles) — Ant Design Splitter + Menu + WorkspaceList
 // ============================================================================
 export function RolesAndGrantsPage() {
   const api = useFeatureApi()
@@ -729,6 +798,7 @@ export function RolesAndGrantsPage() {
   const [msg, ctxHolder] = message.useMessage()
   const [selectedGroupId, setSelectedGroupId] = useState<number | undefined>()
   const [filters, setFilters] = useState({ name: '', code: '', originType: '', status: '' })
+  const { pageNo, pageSize, onPageChange, resetPage } = usePageState(10)
   const [roleModalOpen, setRoleModalOpen] = useState(false)
   const [groupModalOpen, setGroupModalOpen] = useState(false)
   const [editingRole, setEditingRole] = useState<RoleItem | null>(null)
@@ -736,16 +806,35 @@ export function RolesAndGrantsPage() {
   const [roleForm] = Form.useForm()
   const [groupForm] = Form.useForm()
 
-  const groupsQ = useQuery({ queryKey: ['tq', 'role-groups'], queryFn: () => api.request<RoleGroupItem[]>('/api/v1/tianquan/role-groups') })
-  const appsQ = useQuery({ queryKey: ['tq', 'catalog-apps-sub'], queryFn: () => api.request<CatalogApp[]>('/api/v1/tianquan/catalog/apps', { query: { onlySubscribed: true } }) })
+  const groupsQ = useQuery({
+    queryKey: ['tq', 'role-groups'],
+    queryFn: () => api.request<RoleGroupItem[]>('/api/v1/tianquan/role-groups'),
+  })
+  const appsQ = useQuery({
+    queryKey: ['tq', 'catalog-apps-sub'],
+    queryFn: () => api.request<CatalogApp[]>('/api/v1/tianquan/catalog/apps', { query: { onlySubscribed: true } }),
+  })
+  const allRolesQ = useQuery({
+    queryKey: ['tq', 'roles-all'],
+    enabled: roleModalOpen,
+    queryFn: () => api.request<RoleItem[]>('/api/v1/tianquan/roles'),
+  })
   const rolesQ = useQuery({
-    queryKey: ['tq', 'roles', selectedGroupId, filters],
-    queryFn: () => api.request<RoleItem[]>('/api/v1/tianquan/roles', { query: { ...filters, groupId: selectedGroupId } }),
+    queryKey: ['tq', 'roles-page', selectedGroupId, filters, pageNo, pageSize],
+    queryFn: () =>
+      api.request<PageData<RoleItem>>('/api/v1/tianquan/roles/page', {
+        query: { ...filters, groupId: selectedGroupId, pageNo, pageSize },
+      }),
   })
 
   const saveGroupMut = useMutation({
-    mutationFn: (v: Record<string, unknown>) => api.request('/api/v1/tianquan/role-groups', { method: 'POST', body: v }),
-    onSuccess: () => { msg.success('角色组已创建'); setGroupModalOpen(false); void qc.invalidateQueries({ queryKey: ['tq', 'role-groups'] }) },
+    mutationFn: (v: Record<string, unknown>) =>
+      api.request('/api/v1/tianquan/role-groups', { method: 'POST', body: v }),
+    onSuccess: () => {
+      msg.success('角色组已创建')
+      setGroupModalOpen(false)
+      void qc.invalidateQueries({ queryKey: ['tq', 'role-groups'] })
+    },
     onError: (e: Error) => msg.error(e.message),
   })
   const saveRoleMut = useMutation({
@@ -753,125 +842,288 @@ export function RolesAndGrantsPage() {
       editingRole
         ? api.request(`/api/v1/tianquan/roles/${editingRole.id}`, { method: 'PUT', body: v })
         : api.request('/api/v1/tianquan/roles', { method: 'POST', body: v }),
-    onSuccess: () => { msg.success(editingRole ? '角色已更新' : '角色已创建'); setRoleModalOpen(false); void qc.invalidateQueries({ queryKey: ['tq', 'roles'] }) },
+    onSuccess: () => {
+      msg.success(editingRole ? '角色已更新' : '角色已创建')
+      setRoleModalOpen(false)
+      void qc.invalidateQueries({ queryKey: ['tq', 'roles-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'roles-all'] })
+    },
     onError: (e: Error) => msg.error(e.message),
   })
   const delRoleMut = useMutation({
     mutationFn: (id: number) => api.request(`/api/v1/tianquan/roles/${id}`, { method: 'DELETE' }),
-    onSuccess: () => { msg.success('角色已删除'); void qc.invalidateQueries({ queryKey: ['tq', 'roles'] }) },
+    onSuccess: () => {
+      msg.success('角色已删除')
+      void qc.invalidateQueries({ queryKey: ['tq', 'roles-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'roles-all'] })
+    },
     onError: (e: Error) => msg.error(e.message),
   })
 
   const groups = groupsQ.data ?? []
-  const roles = rolesQ.data ?? []
+  const allRoles = allRolesQ.data ?? []
 
   return (
     <div className="tq-page">
       {ctxHolder}
-      <div className="tq-header">
-        <h2 className="tq-header-title">角色与权限</h2>
-        <Space>
-          <Button onClick={() => { groupForm.resetFields(); setGroupModalOpen(true) }}>+ 新增角色组</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingRole(null); roleForm.resetFields(); roleForm.setFieldsValue({ status: 'ACTIVE', appCode: 'tianquan' }); setRoleModalOpen(true) }}>新增角色</Button>
-        </Space>
-      </div>
-
-      <div className="tq-split">
-        <Card className="tq-tree-card" size="small" title="角色分组">
-          <button type="button" className={`tq-tree-node ${selectedGroupId === undefined ? 'active' : ''}`} onClick={() => setSelectedGroupId(undefined)}>
-            <span>🛡️ 全部角色</span><Tag>{roles.length}</Tag>
-          </button>
-          {groups.map((g) => (
-            <button type="button" key={g.id} className={`tq-tree-node ${selectedGroupId === g.id ? 'active' : ''}`} onClick={() => setSelectedGroupId(g.id)}>
-              <span>📂 {g.name}</span>
-            </button>
-          ))}
-        </Card>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <Card className="tq-filter-card" size="small">
-            <Space wrap>
-              <Input placeholder="角色名称" style={{ width: 150 }} value={filters.name} onChange={(e) => setFilters((f) => ({ ...f, name: e.target.value }))} allowClear />
-              <Input placeholder="角色编码" style={{ width: 160 }} value={filters.code} onChange={(e) => setFilters((f) => ({ ...f, code: e.target.value }))} allowClear />
-              <Select placeholder="全部来源" style={{ width: 130 }} value={filters.originType || undefined} onChange={(v) => setFilters((f) => ({ ...f, originType: v ?? '' }))} allowClear options={[{ value: 'PRESET', label: '系统预置' }, { value: 'CUSTOM', label: '企业自定义' }]} />
-              <Select placeholder="全部状态" style={{ width: 120 }} value={filters.status || undefined} onChange={(v) => setFilters((f) => ({ ...f, status: v ?? '' }))} allowClear options={[{ value: 'ACTIVE', label: '已启用' }, { value: 'DISABLED', label: '已停用' }]} />
-              <Button onClick={() => setFilters({ name: '', code: '', originType: '', status: '' })}>重置</Button>
-            </Space>
-          </Card>
-
-          <Card className="tq-table-card" styles={{ body: { padding: 0 } }}>
-            <Table<RoleItem>
-              rowKey="id"
-              loading={rolesQ.isPending}
-              dataSource={roles}
-              scroll={{ x: 1020 }}
-              columns={[
+      <Splitter className="tq-splitter">
+        <Splitter.Panel defaultSize={248} min={200} max={360} className="tq-splitter-left">
+          <Card
+            size="small"
+            title="角色分组"
+            extra={
+              <Button
+                type="link"
+                size="small"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  groupForm.resetFields()
+                  setGroupModalOpen(true)
+                }}
+              >
+                新增组
+              </Button>
+            }
+            className="tq-side-card"
+            styles={{ body: { padding: 6 } }}
+          >
+            <Menu
+              mode="inline"
+              className="tq-side-menu"
+              selectedKeys={[selectedGroupId === undefined ? 'all' : String(selectedGroupId)]}
+              onClick={({ key }) => {
+                setSelectedGroupId(key === 'all' ? undefined : Number(key))
+                resetPage()
+              }}
+              items={[
                 {
-                  title: '角色名称',
-                  dataIndex: 'name',
-                  render: (v, r) => (
-                    <div>
-                      <strong>{v}</strong>
-                      {r.parentRoleIds?.length > 0 && <div style={{ fontSize: 11, color: '#315ACB' }}>继承 {r.parentRoleIds.length} 个角色</div>}
-                    </div>
-                  ),
+                  key: 'all',
+                  icon: <SafetyCertificateOutlined />,
+                  label: '全部角色',
                 },
-                { title: '角色编码', dataIndex: 'code', render: (v) => <span className="tq-mono">{v}</span> },
-                { title: '来源', dataIndex: 'originType', render: originTag },
-                { title: '所属应用', dataIndex: 'appCode', render: (v) => <Tag>{v}</Tag> },
-                { title: '已授权功能', key: 'grants', render: (_, r) => `${r.pageCount} 页面 · ${r.actionCount} 操作` },
-                { title: '已绑职员', dataIndex: 'staffCount', render: (n) => `${n} 人` },
-                { title: '职责说明', dataIndex: 'note', ellipsis: true },
-                {
-                  title: '操作',
-                  key: 'actions',
-                  render: (_, r) => (
-                    <Space>
-                      <Button type="link" size="small" icon={<SafetyCertificateOutlined />} onClick={() => setGrantRole(r)}>
-                        {r.editable ? '配置权限' : '查看权限'}
-                      </Button>
-                      {r.editable && (
-                        <Button type="link" size="small" onClick={() => { setEditingRole(r); roleForm.setFieldsValue(r); setRoleModalOpen(true) }}>编辑</Button>
-                      )}
-                      {r.editable && r.originType === 'CUSTOM' && (
-                        <Popconfirm title={`确认删除角色「${r.name}」？`} onConfirm={() => delRoleMut.mutate(r.id)}>
-                          <Button type="link" danger size="small">删除</Button>
-                        </Popconfirm>
-                      )}
-                    </Space>
-                  ),
-                },
+                ...groups.map((g) => ({
+                  key: String(g.id),
+                  icon: <FolderOutlined />,
+                  label: g.name,
+                })),
               ]}
             />
           </Card>
-        </div>
-      </div>
+        </Splitter.Panel>
+
+        <Splitter.Panel className="tq-splitter-right">
+          <WorkspaceList
+            filters={
+              <Flex justify="space-between" align="center" wrap gap={8}>
+                <Space wrap>
+                  <Input
+                    placeholder="角色名称"
+                    style={{ width: 150 }}
+                    value={filters.name}
+                    onChange={(e) => {
+                      setFilters((f) => ({ ...f, name: e.target.value }))
+                      resetPage()
+                    }}
+                    allowClear
+                  />
+                  <Input
+                    placeholder="角色编码"
+                    style={{ width: 160 }}
+                    value={filters.code}
+                    onChange={(e) => {
+                      setFilters((f) => ({ ...f, code: e.target.value }))
+                      resetPage()
+                    }}
+                    allowClear
+                  />
+                  <Select
+                    placeholder="全部来源"
+                    style={{ width: 130 }}
+                    value={filters.originType || undefined}
+                    onChange={(v) => {
+                      setFilters((f) => ({ ...f, originType: v ?? '' }))
+                      resetPage()
+                    }}
+                    allowClear
+                    options={[
+                      { value: 'PLATFORM', label: '平台系统' },
+                      { value: 'PRESET', label: '系统预置' },
+                      { value: 'CUSTOM', label: '企业自定义' },
+                    ]}
+                  />
+                  <Select
+                    placeholder="全部状态"
+                    style={{ width: 120 }}
+                    value={filters.status || undefined}
+                    onChange={(v) => {
+                      setFilters((f) => ({ ...f, status: v ?? '' }))
+                      resetPage()
+                    }}
+                    allowClear
+                    options={[
+                      { value: 'ACTIVE', label: '已启用' },
+                      { value: 'DISABLED', label: '已停用' },
+                    ]}
+                  />
+                  <Button
+                    onClick={() => {
+                      setFilters({ name: '', code: '', originType: '', status: '' })
+                      resetPage()
+                    }}
+                  >
+                    重置
+                  </Button>
+                </Space>
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    setEditingRole(null)
+                    roleForm.resetFields()
+                    roleForm.setFieldsValue({
+                      status: 'ACTIVE',
+                      appCode: 'tianquan',
+                      groupId: selectedGroupId ?? groups[0]?.id,
+                    })
+                    setRoleModalOpen(true)
+                  }}
+                >
+                  新增角色
+                </Button>
+              </Flex>
+            }
+            table={
+              <Table<RoleItem>
+                rowKey="id"
+                size="middle"
+                pagination={false}
+                loading={rolesQ.isPending}
+                dataSource={rolesQ.data?.records ?? []}
+                scroll={{ x: 1020 }}
+                columns={[
+                  {
+                    title: '角色名称',
+                    dataIndex: 'name',
+                    render: (v, r) => (
+                      <div>
+                        <strong>{v}</strong>
+                        {r.parentRoleIds?.length > 0 && (
+                          <div style={{ fontSize: 11, color: '#315ACB' }}>继承 {r.parentRoleIds.length} 个角色</div>
+                        )}
+                      </div>
+                    ),
+                  },
+                  { title: '角色编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
+                  { title: '来源', dataIndex: 'originType', render: originTag },
+                  { title: '所属应用', dataIndex: 'appCode', render: (v) => <Tag>{v}</Tag> },
+                  { title: '已授权功能', key: 'grants', render: (_, r) => `${r.pageCount} 页面 · ${r.actionCount} 操作` },
+                  { title: '已绑职员', dataIndex: 'staffCount', render: (n) => `${n} 人` },
+                  { title: '职责说明', dataIndex: 'note', ellipsis: true },
+                  {
+                    title: '操作',
+                    key: 'actions',
+                    render: (_, r) => (
+                      <Space>
+                        <Button
+                          type="link"
+                          size="small"
+                          icon={<SafetyCertificateOutlined />}
+                          onClick={() => setGrantRole(r)}
+                        >
+                          {r.editable ? '配置权限' : '查看权限'}
+                        </Button>
+                        {r.editable && (
+                          <Button
+                            type="link"
+                            size="small"
+                            onClick={() => {
+                              setEditingRole(r)
+                              roleForm.setFieldsValue(r)
+                              setRoleModalOpen(true)
+                            }}
+                          >
+                            编辑
+                          </Button>
+                        )}
+                        {r.editable && r.originType === 'CUSTOM' && (
+                          <Popconfirm title={`确认删除角色「${r.name}」？`} onConfirm={() => delRoleMut.mutate(r.id)}>
+                            <Button type="link" danger size="small">
+                              删除
+                            </Button>
+                          </Popconfirm>
+                        )}
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            }
+            pagination={buildTablePagination(rolesQ.data?.page, pageNo, pageSize, onPageChange)}
+            pageState={buildPageState(rolesQ)}
+          />
+        </Splitter.Panel>
+      </Splitter>
 
       <RoleGrantModal role={grantRole} onClose={() => setGrantRole(null)} />
 
-      <Modal title={editingRole ? `编辑角色 · ${editingRole.name}` : '新增角色'} open={roleModalOpen} width={640} onCancel={() => setRoleModalOpen(false)} onOk={() => void roleForm.submit()} confirmLoading={saveRoleMut.isPending}>
+      <Modal
+        title={editingRole ? `编辑角色 · ${editingRole.name}` : '新增角色'}
+        open={roleModalOpen}
+        width={640}
+        onCancel={() => setRoleModalOpen(false)}
+        onOk={() => void roleForm.submit()}
+        confirmLoading={saveRoleMut.isPending}
+      >
         <Form form={roleForm} layout="vertical" onFinish={(v) => saveRoleMut.mutate(v)}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 12px' }}>
-            <Form.Item name="name" label="角色名称" rules={[{ required: true }]}><Input /></Form.Item>
-            <Form.Item name="code" label="角色编码" rules={[{ required: true }]}><Input /></Form.Item>
-            <Form.Item name="groupId" label="所属角色组" rules={[{ required: true }]}><Select options={groups.map((g) => ({ value: g.id, label: g.name }))} /></Form.Item>
-            <Form.Item name="appCode" label="主归属应用"><Select options={(appsQ.data ?? []).map((a) => ({ value: a.appCode, label: a.appName }))} /></Form.Item>
+            <Form.Item name="name" label="角色名称" rules={[{ required: true }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item name="code" label="角色编码" rules={[{ required: true }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item name="groupId" label="所属角色组" rules={[{ required: true }]}>
+              <Select options={groups.map((g) => ({ value: g.id, label: g.name }))} />
+            </Form.Item>
+            <Form.Item name="appCode" label="主归属应用">
+              <Select options={(appsQ.data ?? []).map((a) => ({ value: a.appCode, label: a.appName }))} />
+            </Form.Item>
           </div>
           <Form.Item name="parentRoleIds" label="继承已有角色（RBAC3，自动检测循环继承）">
-            <Select mode="multiple" options={roles.filter((r) => r.id !== editingRole?.id).map((r) => ({ value: r.id, label: `${r.name} (${r.code})` }))} />
+            <Select
+              mode="multiple"
+              options={allRoles.filter((r) => r.id !== editingRole?.id).map((r) => ({ value: r.id, label: `${r.name} (${r.code})` }))}
+            />
           </Form.Item>
           <Form.Item name="mutexRoleIds" label="互斥角色（禁止同一职员同时兼任）">
-            <Select mode="multiple" options={roles.filter((r) => r.id !== editingRole?.id).map((r) => ({ value: r.id, label: `${r.name} (${r.code})` }))} />
+            <Select
+              mode="multiple"
+              options={allRoles.filter((r) => r.id !== editingRole?.id).map((r) => ({ value: r.id, label: `${r.name} (${r.code})` }))}
+            />
           </Form.Item>
-          <Form.Item name="note" label="职责说明"><Input.TextArea rows={2} /></Form.Item>
+          <Form.Item name="note" label="职责说明">
+            <Input.TextArea rows={2} />
+          </Form.Item>
         </Form>
       </Modal>
 
-      <Modal title="新增角色组" open={groupModalOpen} onCancel={() => setGroupModalOpen(false)} onOk={() => void groupForm.submit()} confirmLoading={saveGroupMut.isPending}>
+      <Modal
+        title="新增角色组"
+        open={groupModalOpen}
+        onCancel={() => setGroupModalOpen(false)}
+        onOk={() => void groupForm.submit()}
+        confirmLoading={saveGroupMut.isPending}
+      >
         <Form form={groupForm} layout="vertical" onFinish={(v) => saveGroupMut.mutate(v)}>
-          <Form.Item name="name" label="角色组名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="code" label="角色组编码" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="note" label="说明"><Input.TextArea rows={2} /></Form.Item>
+          <Form.Item name="name" label="角色组名称" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="code" label="角色组编码" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="note" label="说明">
+            <Input.TextArea rows={2} />
+          </Form.Item>
         </Form>
       </Modal>
     </div>
@@ -879,21 +1131,37 @@ export function RolesAndGrantsPage() {
 }
 
 // ============================================================================
-// 9. 资源目录 (/iam/catalog/apps) — 页面 / 按钮 / 全部字段完整增删改
+// 9. 资源目录 (/iam/catalog/apps) — Ant Design Splitter + Menu + WorkspaceList
 // ============================================================================
 export function UnifiedResourceCatalogPage() {
   const api = useFeatureApi()
   const qc = useQueryClient()
   const [msg, ctxHolder] = message.useMessage()
   const [selectedApp, setSelectedApp] = useState<string>('tianquan')
-  const [menuModal, setMenuModal] = useState<{ open: boolean; editing: CatalogMenu | null }>({ open: false, editing: null })
-  const [actionModal, setActionModal] = useState<{ open: boolean; menuId: number; editing: CatalogAction | null }>({ open: false, menuId: 0, editing: null })
-  const [fieldModal, setFieldModal] = useState<{ open: boolean; menuId: number; editing: CatalogField | null }>({ open: false, menuId: 0, editing: null })
+  const [filters, setFilters] = useState({ name: '', group: '' })
+  const { pageNo, pageSize, onPageChange, resetPage } = usePageState(10)
+  const [menuModal, setMenuModal] = useState<{ open: boolean; editing: CatalogMenu | null }>({
+    open: false,
+    editing: null,
+  })
+  const [actionModal, setActionModal] = useState<{ open: boolean; menuId: number; editing: CatalogAction | null }>({
+    open: false,
+    menuId: 0,
+    editing: null,
+  })
+  const [fieldModal, setFieldModal] = useState<{ open: boolean; menuId: number; editing: CatalogField | null }>({
+    open: false,
+    menuId: 0,
+    editing: null,
+  })
   const [menuForm] = Form.useForm()
   const [actionForm] = Form.useForm()
   const [fieldForm] = Form.useForm()
 
-  const appsQ = useQuery({ queryKey: ['tq', 'catalog-apps-all'], queryFn: () => api.request<CatalogApp[]>('/api/v1/tianquan/catalog/apps') })
+  const appsQ = useQuery({
+    queryKey: ['tq', 'catalog-apps-all'],
+    queryFn: () => api.request<CatalogApp[]>('/api/v1/tianquan/catalog/apps'),
+  })
   const refresh = () => void qc.invalidateQueries({ queryKey: ['tq', 'catalog-apps-all'] })
 
   const saveMenuMut = useMutation({
@@ -901,12 +1169,19 @@ export function UnifiedResourceCatalogPage() {
       menuModal.editing
         ? api.request(`/api/v1/tianquan/catalog/menus/${menuModal.editing.id}`, { method: 'PUT', body: v })
         : api.request('/api/v1/tianquan/catalog/menus', { method: 'POST', body: { ...v, appCode: selectedApp } }),
-    onSuccess: () => { msg.success(menuModal.editing ? '页面已更新' : '页面已新增'); setMenuModal({ open: false, editing: null }); refresh() },
+    onSuccess: () => {
+      msg.success(menuModal.editing ? '页面已更新' : '页面已新增')
+      setMenuModal({ open: false, editing: null })
+      refresh()
+    },
     onError: (e: Error) => msg.error(e.message),
   })
   const delMenuMut = useMutation({
     mutationFn: (id: number) => api.request(`/api/v1/tianquan/catalog/menus/${id}`, { method: 'DELETE' }),
-    onSuccess: () => { msg.success('页面已删除'); refresh() },
+    onSuccess: () => {
+      msg.success('页面已删除')
+      refresh()
+    },
     onError: (e: Error) => msg.error(e.message),
   })
   const saveActionMut = useMutation({
@@ -914,12 +1189,19 @@ export function UnifiedResourceCatalogPage() {
       actionModal.editing
         ? api.request(`/api/v1/tianquan/catalog/actions/${actionModal.editing.id}`, { method: 'PUT', body: v })
         : api.request(`/api/v1/tianquan/catalog/menus/${actionModal.menuId}/actions`, { method: 'POST', body: v }),
-    onSuccess: () => { msg.success('按钮已保存'); setActionModal({ open: false, menuId: 0, editing: null }); refresh() },
+    onSuccess: () => {
+      msg.success('按钮已保存')
+      setActionModal({ open: false, menuId: 0, editing: null })
+      refresh()
+    },
     onError: (e: Error) => msg.error(e.message),
   })
   const delActionMut = useMutation({
     mutationFn: (id: number) => api.request(`/api/v1/tianquan/catalog/actions/${id}`, { method: 'DELETE' }),
-    onSuccess: () => { msg.success('按钮已删除'); refresh() },
+    onSuccess: () => {
+      msg.success('按钮已删除')
+      refresh()
+    },
     onError: (e: Error) => msg.error(e.message),
   })
   const saveFieldMut = useMutation({
@@ -927,145 +1209,374 @@ export function UnifiedResourceCatalogPage() {
       fieldModal.editing
         ? api.request(`/api/v1/tianquan/catalog/fields/${fieldModal.editing.id}`, { method: 'PUT', body: v })
         : api.request(`/api/v1/tianquan/catalog/menus/${fieldModal.menuId}/fields`, { method: 'POST', body: v }),
-    onSuccess: () => { msg.success('字段已保存'); setFieldModal({ open: false, menuId: 0, editing: null }); refresh() },
+    onSuccess: () => {
+      msg.success('字段已保存')
+      setFieldModal({ open: false, menuId: 0, editing: null })
+      refresh()
+    },
     onError: (e: Error) => msg.error(e.message),
   })
   const delFieldMut = useMutation({
     mutationFn: (id: number) => api.request(`/api/v1/tianquan/catalog/fields/${id}`, { method: 'DELETE' }),
-    onSuccess: () => { msg.success('字段已删除'); refresh() },
+    onSuccess: () => {
+      msg.success('字段已删除')
+      refresh()
+    },
     onError: (e: Error) => msg.error(e.message),
   })
 
   const syncTianshuMut = useMutation({
-    mutationFn: () => api.request<{ syncedCount: number; source: string }>('/api/v1/tianquan/catalog/sync-tianshu', { method: 'POST' }),
-    onSuccess: (res) => { msg.success(`已从天枢同步 ${res.syncedCount} 个真实应用（来源：${res.source}）`); refresh() },
+    mutationFn: () =>
+      api.request<{ syncedCount: number; source: string }>('/api/v1/tianquan/catalog/sync-tianshu', {
+        method: 'POST',
+      }),
+    onSuccess: (res) => {
+      msg.success(`已从天枢同步 ${res.syncedCount} 个应用（来源：${res.source}）`)
+      refresh()
+    },
     onError: (e: Error) => msg.error(e.message),
   })
 
   const apps = appsQ.data ?? []
   const curApp = apps.find((a) => a.appCode === selectedApp) ?? apps[0]
+  const allAppMenus = useMemo(() => curApp?.menus ?? [], [curApp])
+
+  const groupOptions = useMemo(() => {
+    const uniq = Array.from(new Set(allAppMenus.map((m) => m.group).filter(Boolean)))
+    return uniq.map((g) => ({ value: g, label: g }))
+  }, [allAppMenus])
+
+  const filteredMenus = useMemo(() => {
+    return allAppMenus.filter((m) => {
+      if (filters.group && m.group !== filters.group) return false
+      if (filters.name) {
+        const q = filters.name.toLowerCase()
+        if (
+          !m.name.toLowerCase().includes(q) &&
+          !m.code.toLowerCase().includes(q) &&
+          !m.route.toLowerCase().includes(q)
+        ) {
+          return false
+        }
+      }
+      return true
+    })
+  }, [allAppMenus, filters])
+
+  const pagedMenus = useMemo(() => {
+    const start = (pageNo - 1) * pageSize
+    return filteredMenus.slice(start, start + pageSize)
+  }, [filteredMenus, pageNo, pageSize])
+
+  const pageMeta = useMemo(
+    () => ({
+      total: filteredMenus.length,
+      pageNo,
+      pageSize,
+      pages: Math.ceil(filteredMenus.length / pageSize),
+      hasNext: pageNo * pageSize < filteredMenus.length,
+      hasPrevious: pageNo > 1,
+    }),
+    [filteredMenus.length, pageNo, pageSize],
+  )
 
   return (
     <div className="tq-page">
       {ctxHolder}
-      <div className="tq-header">
-        <h2 className="tq-header-title">资源目录</h2>
-        <Space>
-          <Button loading={syncTianshuMut.isPending} onClick={() => syncTianshuMut.mutate()}>
-            从天枢同步应用与业务域
-          </Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => { menuForm.resetFields(); menuForm.setFieldsValue({ group: '业务模块', superOnly: false }); setMenuModal({ open: true, editing: null }) }}>
-            新增页面菜单
-          </Button>
-        </Space>
-      </div>
+      <Splitter className="tq-splitter">
+        <Splitter.Panel defaultSize={256} min={200} max={360} className="tq-splitter-left">
+          <Card
+            size="small"
+            title={`已注册应用 (${apps.length})`}
+            className="tq-side-card"
+            styles={{ body: { padding: 6 } }}
+          >
+            <Menu
+              mode="inline"
+              className="tq-side-menu"
+              selectedKeys={curApp ? [curApp.appCode] : []}
+              onClick={({ key }) => {
+                setSelectedApp(key)
+                setFilters({ name: '', group: '' })
+                resetPage()
+              }}
+              items={apps.map((a) => ({
+                key: a.appCode,
+                icon: <AppstoreOutlined />,
+                label: (
+                  <Flex justify="space-between" align="center" gap={6}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.appName}</span>
+                    <Tag style={{ marginInlineEnd: 0 }}>{a.menus.length}</Tag>
+                  </Flex>
+                ),
+              }))}
+            />
+          </Card>
+        </Splitter.Panel>
 
-      <div className="tq-split">
-        <Card className="tq-tree-card" size="small" title={`全部注册应用 (${apps.length})`}>
-          {apps.map((a) => (
-            <button type="button" key={a.appCode} className={`tq-tree-node ${a.appCode === curApp?.appCode ? 'active' : ''}`} onClick={() => setSelectedApp(a.appCode)}>
-              <span>📦 {a.appName}</span>
-              <Tag>{a.menus.length}</Tag>
-            </button>
-          ))}
-        </Card>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {(curApp?.menus ?? []).map((m) => (
-            <Card
-              key={m.id}
-              size="small"
-              className="tq-table-card"
-              title={
+        <Splitter.Panel className="tq-splitter-right">
+          <WorkspaceList
+            filters={
+              <Flex justify="space-between" align="center" wrap gap={8}>
                 <Space wrap>
-                  <strong>{m.name}</strong>
-                  <Tag>{m.group}</Tag>
-                  <span className="tq-mono" style={{ color: '#64748B', fontWeight: 400 }}>{m.code} · {m.route}</span>
+                  <Input
+                    placeholder="页面名称 / 编码 / 路由"
+                    style={{ width: 200 }}
+                    value={filters.name}
+                    onChange={(e) => {
+                      setFilters((f) => ({ ...f, name: e.target.value }))
+                      resetPage()
+                    }}
+                    allowClear
+                  />
+                  <Select
+                    placeholder="全部分组"
+                    style={{ width: 140 }}
+                    value={filters.group || undefined}
+                    onChange={(v) => {
+                      setFilters((f) => ({ ...f, group: v ?? '' }))
+                      resetPage()
+                    }}
+                    allowClear
+                    options={groupOptions}
+                  />
+                  <Button
+                    onClick={() => {
+                      setFilters({ name: '', group: '' })
+                      resetPage()
+                    }}
+                  >
+                    重置
+                  </Button>
                 </Space>
-              }
-              extra={
-                <Space size={6}>
-                  <Button size="small" onClick={() => { actionForm.resetFields(); setActionModal({ open: true, menuId: m.id, editing: null }) }}>+ 按钮</Button>
-                  <Button size="small" onClick={() => { fieldForm.resetFields(); fieldForm.setFieldsValue({ sensitive: false, defaultAccess: 'WRITABLE' }); setFieldModal({ open: true, menuId: m.id, editing: null }) }}>+ 字段</Button>
-                  <Button size="small" icon={<EditOutlined />} onClick={() => { menuForm.setFieldsValue(m); setMenuModal({ open: true, editing: m }) }}>编辑</Button>
-                  <Popconfirm title={`确认删除页面「${m.name}」及其所有按钮与字段？`} onConfirm={() => delMenuMut.mutate(m.id)}>
-                    <Button size="small" danger icon={<DeleteOutlined />} />
-                  </Popconfirm>
+                <Space>
+                  <Button
+                    icon={<SyncOutlined />}
+                    loading={syncTianshuMut.isPending}
+                    onClick={() => syncTianshuMut.mutate()}
+                  >
+                    从天枢同步应用
+                  </Button>
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => {
+                      menuForm.resetFields()
+                      menuForm.setFieldsValue({ group: '业务模块', superOnly: false })
+                      setMenuModal({ open: true, editing: null })
+                    }}
+                  >
+                    新增页面菜单
+                  </Button>
                 </Space>
-              }
-            >
-              <div style={{ marginBottom: 12 }}>
-                <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
-                  操作 / 编辑按钮 ({m.actions.length})（查询权限随页面自动授予，无需单独登记）
-                </Typography.Text>
-                <div className="tq-chip-wrap">
-                  {m.actions.length === 0 ? (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>仅查询页面</Typography.Text>
-                  ) : (
-                    m.actions.map((a) => (
-                      <span key={a.id} className="tq-chip">
-                        <strong>{a.name}</strong>
-                        <span className="tq-mono">{a.code}</span>
-                        <Button type="text" size="small" icon={<EditOutlined />} onClick={() => { actionForm.setFieldsValue(a); setActionModal({ open: true, menuId: m.id, editing: a }) }} />
-                        <Popconfirm title={`删除按钮「${a.name}」？`} onConfirm={() => delActionMut.mutate(a.id)}>
-                          <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+              </Flex>
+            }
+            table={
+              <Table<CatalogMenu>
+                rowKey="id"
+                size="middle"
+                pagination={false}
+                loading={appsQ.isPending}
+                dataSource={pagedMenus}
+                scroll={{ x: 1080 }}
+                columns={[
+                  {
+                    title: '页面 / 路由',
+                    width: 240,
+                    render: (_, m) => (
+                      <Space direction="vertical" size={2}>
+                        <Space size={6} wrap>
+                          <strong>{m.name}</strong>
+                          <Tag>{m.group}</Tag>
+                          {m.superOnly && <Tag color="error">平台专属</Tag>}
+                        </Space>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }} className="tq-mono">
+                          {m.code} · {m.route}
+                        </Typography.Text>
+                      </Space>
+                    ),
+                  },
+                  {
+                    title: '操作 / 编辑按钮',
+                    render: (_, m) => (
+                      <div className="tq-chip-wrap">
+                        {m.actions.map((a) => (
+                          <span key={a.id} className="tq-chip">
+                            <strong>{a.name}</strong>
+                            <span className="tq-mono" style={{ color: '#64748B' }}>
+                              {a.code}
+                            </span>
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<EditOutlined />}
+                              onClick={() => {
+                                actionForm.setFieldsValue(a)
+                                setActionModal({ open: true, menuId: m.id, editing: a })
+                              }}
+                            />
+                            <Popconfirm title={`删除按钮「${a.name}」？`} onConfirm={() => delActionMut.mutate(a.id)}>
+                              <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+                            </Popconfirm>
+                          </span>
+                        ))}
+                        <Button
+                          size="small"
+                          type="dashed"
+                          icon={<PlusOutlined />}
+                          onClick={() => {
+                            actionForm.resetFields()
+                            setActionModal({ open: true, menuId: m.id, editing: null })
+                          }}
+                        >
+                          按钮
+                        </Button>
+                      </div>
+                    ),
+                  },
+                  {
+                    title: '业务字段',
+                    render: (_, m) => (
+                      <div className="tq-chip-wrap">
+                        {m.fields.map((f) => (
+                          <span key={f.id} className="tq-chip">
+                            <strong>{f.name}</strong>
+                            {f.sensitive && (
+                              <Tag color="warning" style={{ margin: 0 }}>
+                                敏感
+                              </Tag>
+                            )}
+                            <span className="tq-mono" style={{ color: '#64748B' }}>
+                              {f.key}
+                            </span>
+                            <Tag style={{ margin: 0 }}>{accessLevelLabel(f.defaultAccess)}</Tag>
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<EditOutlined />}
+                              onClick={() => {
+                                fieldForm.setFieldsValue(f)
+                                setFieldModal({ open: true, menuId: m.id, editing: f })
+                              }}
+                            />
+                            <Popconfirm title={`删除字段「${f.name}」？`} onConfirm={() => delFieldMut.mutate(f.id)}>
+                              <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+                            </Popconfirm>
+                          </span>
+                        ))}
+                        <Button
+                          size="small"
+                          type="dashed"
+                          icon={<PlusOutlined />}
+                          onClick={() => {
+                            fieldForm.resetFields()
+                            fieldForm.setFieldsValue({ sensitive: false, defaultAccess: 'WRITABLE' })
+                            setFieldModal({ open: true, menuId: m.id, editing: null })
+                          }}
+                        >
+                          字段
+                        </Button>
+                      </div>
+                    ),
+                  },
+                  {
+                    title: '操作',
+                    width: 120,
+                    render: (_, m) => (
+                      <Space size={4}>
+                        <Button
+                          type="link"
+                          size="small"
+                          onClick={() => {
+                            menuForm.setFieldsValue(m)
+                            setMenuModal({ open: true, editing: m })
+                          }}
+                        >
+                          编辑
+                        </Button>
+                        <Popconfirm
+                          title={`确认删除页面「${m.name}」及其所有按钮与字段？`}
+                          onConfirm={() => delMenuMut.mutate(m.id)}
+                        >
+                          <Button type="link" size="small" danger>
+                            删除
+                          </Button>
                         </Popconfirm>
-                      </span>
-                    ))
-                  )}
-                </div>
-              </div>
-              <div>
-                <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
-                  全部业务字段 ({m.fields.length})
-                </Typography.Text>
-                <div className="tq-chip-wrap">
-                  {m.fields.length === 0 ? (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>暂无登记字段</Typography.Text>
-                  ) : (
-                    m.fields.map((f) => (
-                      <span key={f.id} className="tq-chip">
-                        <strong>{f.name}</strong>
-                        {f.sensitive && <Tag color="warning" style={{ margin: 0 }}>敏感</Tag>}
-                        <span className="tq-mono">{f.key}</span>
-                        <Tag style={{ margin: 0 }}>默认:{accessLevelLabel(f.defaultAccess)}</Tag>
-                        <Button type="text" size="small" icon={<EditOutlined />} onClick={() => { fieldForm.setFieldsValue(f); setFieldModal({ open: true, menuId: m.id, editing: f }) }} />
-                        <Popconfirm title={`删除字段「${f.name}」？`} onConfirm={() => delFieldMut.mutate(f.id)}>
-                          <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-                        </Popconfirm>
-                      </span>
-                    ))
-                  )}
-                </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      </div>
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            }
+            pagination={buildTablePagination(pageMeta, pageNo, pageSize, onPageChange)}
+            pageState={buildPageState(appsQ)}
+          />
+        </Splitter.Panel>
+      </Splitter>
 
-      <Modal title={menuModal.editing ? `编辑页面 · ${menuModal.editing.name}` : '新增页面'} open={menuModal.open} onCancel={() => setMenuModal({ open: false, editing: null })} onOk={() => void menuForm.submit()} confirmLoading={saveMenuMut.isPending}>
+      <Modal
+        title={menuModal.editing ? `编辑页面 · ${menuModal.editing.name}` : '新增页面'}
+        open={menuModal.open}
+        onCancel={() => setMenuModal({ open: false, editing: null })}
+        onOk={() => void menuForm.submit()}
+        confirmLoading={saveMenuMut.isPending}
+      >
         <Form form={menuForm} layout="vertical" onFinish={(v) => saveMenuMut.mutate(v)}>
-          <Form.Item name="group" label="所属分组" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="name" label="页面名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="code" label="页面编码" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="route" label="页面路由" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="superOnly" valuePropName="checked"><Checkbox>仅平台系统管理员可见</Checkbox></Form.Item>
+          <Form.Item name="group" label="所属分组" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="name" label="页面名称" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="code" label="页面编码" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="route" label="页面路由" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="superOnly" valuePropName="checked">
+            <Checkbox>仅平台系统管理员可见</Checkbox>
+          </Form.Item>
         </Form>
       </Modal>
 
-      <Modal title={actionModal.editing ? '编辑按钮' : '新增操作按钮'} open={actionModal.open} onCancel={() => setActionModal({ open: false, menuId: 0, editing: null })} onOk={() => void actionForm.submit()} confirmLoading={saveActionMut.isPending}>
+      <Modal
+        title={actionModal.editing ? '编辑按钮' : '新增操作按钮'}
+        open={actionModal.open}
+        onCancel={() => setActionModal({ open: false, menuId: 0, editing: null })}
+        onOk={() => void actionForm.submit()}
+        confirmLoading={saveActionMut.isPending}
+      >
         <Form form={actionForm} layout="vertical" onFinish={(v) => saveActionMut.mutate(v)}>
-          <Form.Item name="name" label="按钮名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="code" label="权限编码" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="name" label="按钮名称" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="code" label="权限编码" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
         </Form>
       </Modal>
 
-      <Modal title={fieldModal.editing ? '编辑字段' : '新增业务字段'} open={fieldModal.open} onCancel={() => setFieldModal({ open: false, menuId: 0, editing: null })} onOk={() => void fieldForm.submit()} confirmLoading={saveFieldMut.isPending}>
+      <Modal
+        title={fieldModal.editing ? '编辑字段' : '新增业务字段'}
+        open={fieldModal.open}
+        onCancel={() => setFieldModal({ open: false, menuId: 0, editing: null })}
+        onOk={() => void fieldForm.submit()}
+        confirmLoading={saveFieldMut.isPending}
+      >
         <Form form={fieldForm} layout="vertical" onFinish={(v) => saveFieldMut.mutate(v)}>
-          <Form.Item name="name" label="字段名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="key" label="字段 Key" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="sensitive" valuePropName="checked"><Checkbox>标记为敏感字段</Checkbox></Form.Item>
-          <Form.Item name="defaultAccess" label="默认权限策略" rules={[{ required: true }]}><Select options={[...FIELD_ACCESS_OPTIONS]} /></Form.Item>
+          <Form.Item name="name" label="字段名称" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="key" label="字段 Key" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="sensitive" valuePropName="checked">
+            <Checkbox>标记为敏感字段</Checkbox>
+          </Form.Item>
+          <Form.Item name="defaultAccess" label="默认权限策略" rules={[{ required: true }]}>
+            <Select options={[...FIELD_ACCESS_OPTIONS]} />
+          </Form.Item>
         </Form>
       </Modal>
     </div>

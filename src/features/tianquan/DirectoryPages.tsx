@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ApartmentOutlined,
   AppstoreOutlined,
   BankOutlined,
   CloudUploadOutlined,
@@ -11,24 +12,28 @@ import {
   SettingOutlined,
 } from '@ant-design/icons'
 import {
-  Alert,
   Button,
   Card,
   Checkbox,
+  Flex,
   Form,
   Input,
+  Menu,
   Modal,
   Popconfirm,
   Select,
   Space,
+  Splitter,
   Table,
   Tag,
   Tooltip,
   Typography,
   message,
 } from 'antd'
+import { WorkspaceList } from '@stellar-enclosure/stellar-enclosure-web-shared'
 import { useFeatureApi } from '../../api/tianquanClient'
 import { formatLocalDateTime } from '../../utils/dateTime'
+import { buildPageState, buildTablePagination, usePageState, type PageData } from './usePageQuery'
 import type {
   CatalogApp,
   DeptItem,
@@ -63,13 +68,14 @@ const routeSyncTag = (status?: string, msg?: string, syncedAt?: string | null) =
 }
 
 // ============================================================================
-// 1. 租户管理 (/iam/tenants) — 子域名 + Cilium Gateway API 路由下发 + 统一 subscribedApps
+// 1. 租户管理 (/iam/tenants)
 // ============================================================================
 export function TenantsPage() {
   const api = useFeatureApi()
   const qc = useQueryClient()
   const [msg, ctxHolder] = message.useMessage()
   const [filters, setFilters] = useState({ name: '', code: '', status: '' })
+  const { pageNo, pageSize, onPageChange, resetPage } = usePageState(10)
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<TenantItem | null>(null)
   const [appsTarget, setAppsTarget] = useState<TenantItem | null>(null)
@@ -77,8 +83,11 @@ export function TenantsPage() {
   const [form] = Form.useForm()
 
   const tenantsQ = useQuery({
-    queryKey: ['tq', 'tenants', filters],
-    queryFn: () => api.request<TenantItem[]>('/api/v1/tianquan/tenants', { query: filters }),
+    queryKey: ['tq', 'tenants-page', filters, pageNo, pageSize],
+    queryFn: () =>
+      api.request<PageData<TenantItem>>('/api/v1/tianquan/tenants/page', {
+        query: { ...filters, pageNo, pageSize },
+      }),
   })
   const gatewayMetaQ = useQuery({
     queryKey: ['tq', 'tenant-gateway-meta'],
@@ -100,7 +109,7 @@ export function TenantsPage() {
       const routeHint = res?.routeSyncMessage ? `（${res.routeSyncMessage}）` : ''
       msg.success((editing ? '租户已更新' : '租户已创建') + routeHint)
       setModalOpen(false)
-      void qc.invalidateQueries({ queryKey: ['tq', 'tenants'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'tenants-page'] })
     },
     onError: (e: Error) => msg.error(e.message),
   })
@@ -119,7 +128,7 @@ export function TenantsPage() {
       ].filter(Boolean)
       msg.success(parts.join(' · '))
       setAppsTarget(null)
-      void qc.invalidateQueries({ queryKey: ['tq', 'tenants'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'tenants-page'] })
     },
     onError: (e: Error) => msg.error(e.message),
   })
@@ -135,7 +144,7 @@ export function TenantsPage() {
       } else {
         msg.success(res?.routeSyncMessage || '已下发至 Cilium Gateway')
       }
-      void qc.invalidateQueries({ queryKey: ['tq', 'tenants'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'tenants-page'] })
     },
     onError: (e: Error) => msg.error(e.message),
   })
@@ -144,7 +153,7 @@ export function TenantsPage() {
     mutationFn: (id: number) => api.request(`/api/v1/tianquan/tenants/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       msg.success('租户已删除并清理对应 Cilium 路由')
-      void qc.invalidateQueries({ queryKey: ['tq', 'tenants'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'tenants-page'] })
     },
     onError: (e: Error) => msg.error(e.message),
   })
@@ -154,158 +163,179 @@ export function TenantsPage() {
   return (
     <div className="tq-page">
       {ctxHolder}
-      <div className="tq-header">
-        <h2 className="tq-header-title">租户管理</h2>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={() => {
-            setEditing(null)
-            form.resetFields()
-            form.setFieldsValue({ status: 'ACTIVE', subscribedApps: ['tianquan'] })
-            setModalOpen(true)
-          }}
-        >
-          新增租户
-        </Button>
-      </div>
-
-      <Card className="tq-filter-card" size="small">
-        <Space wrap>
-          <Input
-            placeholder="租户名称"
-            style={{ width: 170 }}
-            value={filters.name}
-            onChange={(e) => setFilters((f) => ({ ...f, name: e.target.value }))}
-            allowClear
-          />
-          <Input
-            placeholder="租户编码"
-            style={{ width: 150 }}
-            value={filters.code}
-            onChange={(e) => setFilters((f) => ({ ...f, code: e.target.value }))}
-            allowClear
-          />
-          <Select
-            placeholder="全部状态"
-            style={{ width: 130 }}
-            value={filters.status || undefined}
-            onChange={(v) => setFilters((f) => ({ ...f, status: v ?? '' }))}
-            allowClear
-            options={[
-              { value: 'ACTIVE', label: '已启用' },
-              { value: 'DISABLED', label: '已停用' },
-            ]}
-          />
-          <Button onClick={() => setFilters({ name: '', code: '', status: '' })}>重置</Button>
-        </Space>
-      </Card>
-
-      <Card className="tq-table-card" styles={{ body: { padding: 0 } }}>
-        <Table<TenantItem>
-          rowKey="id"
-          loading={tenantsQ.isPending}
-          dataSource={tenantsQ.data ?? []}
-          pagination={{ pageSize: 10, showTotal: (t) => `共 ${t} 个租户` }}
-          columns={[
-            { title: '租户名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
-            { title: '编码', dataIndex: 'code', render: (v) => <span className="tq-mono">{v}</span> },
-            {
-              title: '子域名 / 访问入口',
-              dataIndex: 'domain',
-              render: (v: string, r: TenantItem) =>
-                v ? (
-                  <Space direction="vertical" size={2}>
-                    <a href={`https://${v}/portal/`} target="_blank" rel="noreferrer" className="tq-mono">
-                      {v}
-                    </a>
-                    {r.subdomain && (
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        子域名: <span className="tq-mono">{r.subdomain}</span>
-                      </Typography.Text>
+      <WorkspaceList
+        filters={
+          <Flex justify="space-between" align="center" wrap gap={8}>
+            <Space wrap>
+              <Input
+                placeholder="租户名称"
+                style={{ width: 170 }}
+                value={filters.name}
+                onChange={(e) => {
+                  setFilters((f) => ({ ...f, name: e.target.value }))
+                  resetPage()
+                }}
+                allowClear
+              />
+              <Input
+                placeholder="租户编码"
+                style={{ width: 150 }}
+                value={filters.code}
+                onChange={(e) => {
+                  setFilters((f) => ({ ...f, code: e.target.value }))
+                  resetPage()
+                }}
+                allowClear
+              />
+              <Select
+                placeholder="全部状态"
+                style={{ width: 130 }}
+                value={filters.status || undefined}
+                onChange={(v) => {
+                  setFilters((f) => ({ ...f, status: v ?? '' }))
+                  resetPage()
+                }}
+                allowClear
+                options={[
+                  { value: 'ACTIVE', label: '已启用' },
+                  { value: 'DISABLED', label: '已停用' },
+                ]}
+              />
+              <Button
+                onClick={() => {
+                  setFilters({ name: '', code: '', status: '' })
+                  resetPage()
+                }}
+              >
+                重置
+              </Button>
+            </Space>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => {
+                setEditing(null)
+                form.resetFields()
+                form.setFieldsValue({ status: 'ACTIVE', subscribedApps: ['tianquan'] })
+                setModalOpen(true)
+              }}
+            >
+              新增租户
+            </Button>
+          </Flex>
+        }
+        table={
+          <Table<TenantItem>
+            rowKey="id"
+            size="middle"
+            pagination={false}
+            loading={tenantsQ.isPending}
+            dataSource={tenantsQ.data?.records ?? []}
+            scroll={{ x: 1080 }}
+            columns={[
+              { title: '租户名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
+              { title: '编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
+              {
+                title: '子域名 / 访问入口',
+                dataIndex: 'domain',
+                render: (v: string, r: TenantItem) =>
+                  v ? (
+                    <Space direction="vertical" size={2}>
+                      <a href={`https://${v}/portal/`} target="_blank" rel="noreferrer" className="tq-mono">
+                        {v}
+                      </a>
+                      {r.subdomain && (
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          子域名: <span className="tq-mono">{r.subdomain}</span>
+                        </Typography.Text>
+                      )}
+                    </Space>
+                  ) : (
+                    '—'
+                  ),
+              },
+              {
+                title: 'Cilium 路由',
+                dataIndex: 'routeSyncStatus',
+                render: (v: string, r: TenantItem) => routeSyncTag(v, r.routeSyncMessage, r.routeSyncedAt),
+              },
+              {
+                title: '已开通应用',
+                dataIndex: 'subscribedApps',
+                render: (apps: string[]) =>
+                  allApps.length > 0 && apps.length >= allApps.length ? (
+                    <Tag color="blue">全部应用 ({apps.length})</Tag>
+                  ) : (
+                    <Space size={[4, 4]} wrap>
+                      {(apps ?? []).map((a) => (
+                        <Tag key={a}>{a}</Tag>
+                      ))}
+                    </Space>
+                  ),
+              },
+              { title: '联系人', dataIndex: 'contactName', render: (v) => v || '—' },
+              { title: '状态', dataIndex: 'status', render: statusTag },
+              {
+                title: '操作',
+                key: 'actions',
+                render: (_, r) => (
+                  <Space size={4} wrap>
+                    <Button
+                      type="link"
+                      size="small"
+                      icon={<CloudUploadOutlined />}
+                      loading={syncRouteMut.isPending && syncRouteMut.variables === r.id}
+                      onClick={() => syncRouteMut.mutate(r.id)}
+                    >
+                      下发路由
+                    </Button>
+                    <Button
+                      type="link"
+                      size="small"
+                      icon={<AppstoreOutlined />}
+                      onClick={() => {
+                        setAppsTarget(r)
+                        setSelectedApps(r.subscribedApps ?? ['tianquan'])
+                      }}
+                    >
+                      开通应用
+                    </Button>
+                    <Button
+                      type="link"
+                      size="small"
+                      icon={<EditOutlined />}
+                      onClick={() => {
+                        setEditing(r)
+                        form.setFieldsValue({
+                          ...r,
+                          subdomain:
+                            r.subdomain ||
+                            (r.domain?.endsWith(`.${baseDomain}`) ? r.domain.slice(0, -(baseDomain.length + 1)) : ''),
+                        })
+                        setModalOpen(true)
+                      }}
+                    >
+                      编辑
+                    </Button>
+                    {r.code !== 'control' && (
+                      <Popconfirm
+                        title={`确认删除租户「${r.name}」并回收其 Cilium 路由？`}
+                        onConfirm={() => deleteMut.mutate(r.id)}
+                      >
+                        <Button type="link" size="small" danger icon={<DeleteOutlined />}>
+                          删除
+                        </Button>
+                      </Popconfirm>
                     )}
                   </Space>
-                ) : (
-                  '—'
                 ),
-            },
-            {
-              title: 'Cilium 路由',
-              dataIndex: 'routeSyncStatus',
-              render: (v: string, r: TenantItem) => routeSyncTag(v, r.routeSyncMessage, r.routeSyncedAt),
-            },
-            {
-              title: '已开通应用',
-              dataIndex: 'subscribedApps',
-              render: (apps: string[]) =>
-                allApps.length > 0 && apps.length >= allApps.length ? (
-                  <Tag color="blue">全部应用 ({apps.length})</Tag>
-                ) : (
-                  <Space size={[4, 4]} wrap>
-                    {(apps ?? []).map((a) => (
-                      <Tag key={a}>{a}</Tag>
-                    ))}
-                  </Space>
-                ),
-            },
-            { title: '联系人', dataIndex: 'contactName', render: (v) => v || '—' },
-            { title: '状态', dataIndex: 'status', render: statusTag },
-            {
-              title: '操作',
-              key: 'actions',
-              render: (_, r) => (
-                <Space size={4} wrap>
-                  <Button
-                    type="link"
-                    size="small"
-                    icon={<CloudUploadOutlined />}
-                    loading={syncRouteMut.isPending && syncRouteMut.variables === r.id}
-                    onClick={() => syncRouteMut.mutate(r.id)}
-                  >
-                    下发路由
-                  </Button>
-                  <Button
-                    type="link"
-                    size="small"
-                    icon={<AppstoreOutlined />}
-                    onClick={() => {
-                      setAppsTarget(r)
-                      setSelectedApps(r.subscribedApps ?? ['tianquan'])
-                    }}
-                  >
-                    开通应用
-                  </Button>
-                  <Button
-                    type="link"
-                    size="small"
-                    icon={<EditOutlined />}
-                    onClick={() => {
-                      setEditing(r)
-                      form.setFieldsValue({
-                        ...r,
-                        subdomain: r.subdomain || (r.domain?.endsWith(`.${baseDomain}`) ? r.domain.slice(0, -(baseDomain.length + 1)) : ''),
-                      })
-                      setModalOpen(true)
-                    }}
-                  >
-                    编辑
-                  </Button>
-                  {r.code !== 'control' && (
-                    <Popconfirm
-                      title={`确认删除租户「${r.name}」并回收其 Cilium 路由？`}
-                      onConfirm={() => deleteMut.mutate(r.id)}
-                    >
-                      <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-                        删除
-                      </Button>
-                    </Popconfirm>
-                  )}
-                </Space>
-              ),
-            },
-          ]}
-        />
-      </Card>
+              },
+            ]}
+          />
+        }
+        pagination={buildTablePagination(tenantsQ.data?.page, pageNo, pageSize, onPageChange)}
+        pageState={buildPageState(tenantsQ)}
+      />
 
       <Modal
         title={editing ? `编辑租户 · ${editing.name}` : '新增租户'}
@@ -314,12 +344,6 @@ export function TenantsPage() {
         onOk={() => void form.submit()}
         confirmLoading={saveMut.isPending}
       >
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 14 }}
-          message={`子域名将自动拼接为 <子域名>.${baseDomain}，保存后自动下发 Cilium Gateway (${gatewayMetaQ.data?.gatewayName || 'stellar-test-gw'}) HTTPRoute`}
-        />
         <Form form={form} layout="vertical" onFinish={(v) => saveMut.mutate(v)}>
           <Form.Item name="name" label="租户名称" rules={[{ required: true }]}>
             <Input />
@@ -344,7 +368,7 @@ export function TenantsPage() {
           </Form.Item>
           <Form.Item
             name="subdomain"
-            label="租户子域名（自动下发 Cilium Gateway）"
+            label="租户子域名"
             rules={[
               { required: true, message: '请输入租户子域名' },
               {
@@ -384,14 +408,8 @@ export function TenantsPage() {
         onOk={() => appsTarget && appsMut.mutate({ id: appsTarget.id, subscribedApps: selectedApps })}
         confirmLoading={appsMut.isPending}
       >
-        <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
-          所有租户统一按已勾选应用开放工作台与应用管理员模板；取消已购应用将自动级联裁剪该租户自定义角色的对应权限。
-        </Typography.Paragraph>
-        <div style={{ marginBottom: 10 }}>
-          <Button
-            size="small"
-            onClick={() => setSelectedApps(allApps.map((a) => a.appCode))}
-          >
+        <div style={{ marginBottom: 12 }}>
+          <Button size="small" onClick={() => setSelectedApps(allApps.map((a) => a.appCode))}>
             全选全部应用 ({allApps.length})
           </Button>
         </div>
@@ -412,7 +430,7 @@ export function TenantsPage() {
 }
 
 // ============================================================================
-// 2. 监管区划 (/iam/regions) — 含监管区划层级设置弹窗
+// 2. 监管区划 (/iam/regions)
 // ============================================================================
 export function RegionsPage() {
   const api = useFeatureApi()
@@ -423,6 +441,7 @@ export function RegionsPage() {
     code: '',
     status: '',
   })
+  const { pageNo, pageSize, onPageChange, resetPage } = usePageState(10)
   const [modalOpen, setModalOpen] = useState(false)
   const [levelOpen, setLevelOpen] = useState(false)
   const [editing, setEditing] = useState<RegionItem | null>(null)
@@ -433,9 +452,16 @@ export function RegionsPage() {
     queryKey: ['tq', 'region-levels'],
     queryFn: () => api.request<RegionLevelItem[]>('/api/v1/tianquan/region-levels'),
   })
+  const allRegionsQ = useQuery({
+    queryKey: ['tq', 'regions-all'],
+    queryFn: () => api.request<RegionItem[]>('/api/v1/tianquan/regions'),
+  })
   const regionsQ = useQuery({
-    queryKey: ['tq', 'regions', filters],
-    queryFn: () => api.request<RegionItem[]>('/api/v1/tianquan/regions', { query: filters }),
+    queryKey: ['tq', 'regions-page', filters, pageNo, pageSize],
+    queryFn: () =>
+      api.request<PageData<RegionItem>>('/api/v1/tianquan/regions/page', {
+        query: { ...filters, pageNo, pageSize },
+      }),
   })
 
   const saveMut = useMutation({
@@ -446,7 +472,8 @@ export function RegionsPage() {
     onSuccess: () => {
       msg.success(editing ? '区划已更新' : '区划已新增')
       setModalOpen(false)
-      void qc.invalidateQueries({ queryKey: ['tq', 'regions'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'regions-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'regions-all'] })
     },
     onError: (e: Error) => msg.error(e.message),
   })
@@ -455,7 +482,8 @@ export function RegionsPage() {
     mutationFn: (id: number) => api.request(`/api/v1/tianquan/regions/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       msg.success('区划已删除')
-      void qc.invalidateQueries({ queryKey: ['tq', 'regions'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'regions-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'regions-all'] })
     },
     onError: (e: Error) => msg.error(e.message),
   })
@@ -472,117 +500,232 @@ export function RegionsPage() {
   })
 
   const levels = levelsQ.data ?? []
-  const regions = regionsQ.data ?? []
+  const allRegions = allRegionsQ.data ?? []
   const levelName = (no: number) => levels.find((l) => l.levelNo === no)?.levelName ?? `第 ${no} 级`
 
   return (
     <div className="tq-page">
       {ctxHolder}
-      <div className="tq-header">
-        <h2 className="tq-header-title">监管区划</h2>
-        <Space>
-          <Button
-            icon={<SettingOutlined />}
-            onClick={() => {
-              levelForm.setFieldsValue({ levels: levels.length ? levels : [{ levelNo: 1, levelName: '省 / 直辖市' }] })
-              setLevelOpen(true)
-            }}
-          >
-            监管区划层级设置
-          </Button>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => {
-              setEditing(null)
-              form.resetFields()
-              form.setFieldsValue({ status: 'ACTIVE' })
-              setModalOpen(true)
-            }}
-          >
-            新增区划
-          </Button>
-        </Space>
-      </div>
-
-      <Card className="tq-filter-card" size="small">
-        <Space wrap>
-          <Input placeholder="区划名称" style={{ width: 160 }} value={filters.name} onChange={(e) => setFilters((f) => ({ ...f, name: e.target.value }))} allowClear />
-          <Input placeholder="区划编码" style={{ width: 150 }} value={filters.code} onChange={(e) => setFilters((f) => ({ ...f, code: e.target.value }))} allowClear />
-          <Select
-            placeholder="全部层级"
-            style={{ width: 140 }}
-            value={filters.levelNo}
-            onChange={(v) => setFilters((f) => ({ ...f, levelNo: v }))}
-            allowClear
-            options={levels.map((l) => ({ value: l.levelNo, label: `${l.levelNo}级 · ${l.levelName}` }))}
+      <WorkspaceList
+        filters={
+          <Flex justify="space-between" align="center" wrap gap={8}>
+            <Space wrap>
+              <Input
+                placeholder="区划名称"
+                style={{ width: 160 }}
+                value={filters.name}
+                onChange={(e) => {
+                  setFilters((f) => ({ ...f, name: e.target.value }))
+                  resetPage()
+                }}
+                allowClear
+              />
+              <Input
+                placeholder="区划编码"
+                style={{ width: 150 }}
+                value={filters.code}
+                onChange={(e) => {
+                  setFilters((f) => ({ ...f, code: e.target.value }))
+                  resetPage()
+                }}
+                allowClear
+              />
+              <Select
+                placeholder="全部层级"
+                style={{ width: 140 }}
+                value={filters.levelNo}
+                onChange={(v) => {
+                  setFilters((f) => ({ ...f, levelNo: v }))
+                  resetPage()
+                }}
+                allowClear
+                options={levels.map((l) => ({ value: l.levelNo, label: `${l.levelNo}级 · ${l.levelName}` }))}
+              />
+              <Select
+                placeholder="全部状态"
+                style={{ width: 120 }}
+                value={filters.status || undefined}
+                onChange={(v) => {
+                  setFilters((f) => ({ ...f, status: v ?? '' }))
+                  resetPage()
+                }}
+                allowClear
+                options={[
+                  { value: 'ACTIVE', label: '已启用' },
+                  { value: 'DISABLED', label: '已停用' },
+                ]}
+              />
+              <Button
+                onClick={() => {
+                  setFilters({ name: '', code: '', status: '' })
+                  resetPage()
+                }}
+              >
+                重置
+              </Button>
+            </Space>
+            <Space>
+              <Button
+                icon={<SettingOutlined />}
+                onClick={() => {
+                  levelForm.setFieldsValue({
+                    levels: levels.length ? levels : [{ levelNo: 1, levelName: '省 / 直辖市' }],
+                  })
+                  setLevelOpen(true)
+                }}
+              >
+                监管区划层级设置
+              </Button>
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  setEditing(null)
+                  form.resetFields()
+                  form.setFieldsValue({ status: 'ACTIVE' })
+                  setModalOpen(true)
+                }}
+              >
+                新增区划
+              </Button>
+            </Space>
+          </Flex>
+        }
+        table={
+          <Table<RegionItem>
+            rowKey="id"
+            size="middle"
+            pagination={false}
+            loading={regionsQ.isPending}
+            dataSource={regionsQ.data?.records ?? []}
+            columns={[
+              {
+                title: '区划名称',
+                dataIndex: 'name',
+                render: (v) => (
+                  <Space>
+                    <EnvironmentOutlined style={{ color: '#315ACB' }} />
+                    <strong>{v}</strong>
+                  </Space>
+                ),
+              },
+              { title: '区划编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
+              {
+                title: '监管层级',
+                dataIndex: 'levelNo',
+                render: (v) => (
+                  <Tag color="processing">
+                    {v}级 · {levelName(v)}
+                  </Tag>
+                ),
+              },
+              {
+                title: '上级区划',
+                dataIndex: 'parentId',
+                render: (pid) => allRegions.find((x) => x.id === pid)?.name ?? '顶级区划',
+              },
+              { title: '状态', dataIndex: 'status', render: statusTag },
+              {
+                title: '操作',
+                key: 'actions',
+                render: (_, r) => (
+                  <Space>
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => {
+                        setEditing(r)
+                        form.setFieldsValue(r)
+                        setModalOpen(true)
+                      }}
+                    >
+                      编辑
+                    </Button>
+                    <Popconfirm title={`确认删除区划「${r.name}」？`} onConfirm={() => delMut.mutate(r.id)}>
+                      <Button type="link" danger size="small">
+                        删除
+                      </Button>
+                    </Popconfirm>
+                  </Space>
+                ),
+              },
+            ]}
           />
-          <Select
-            placeholder="全部状态"
-            style={{ width: 120 }}
-            value={filters.status || undefined}
-            onChange={(v) => setFilters((f) => ({ ...f, status: v ?? '' }))}
-            allowClear
-            options={[{ value: 'ACTIVE', label: '已启用' }, { value: 'DISABLED', label: '已停用' }]}
-          />
-          <Button onClick={() => setFilters({ name: '', code: '', status: '' })}>重置</Button>
-        </Space>
-      </Card>
+        }
+        pagination={buildTablePagination(regionsQ.data?.page, pageNo, pageSize, onPageChange)}
+        pageState={buildPageState(regionsQ)}
+      />
 
-      <Card className="tq-table-card" styles={{ body: { padding: 0 } }}>
-        <Table<RegionItem>
-          rowKey="id"
-          loading={regionsQ.isPending}
-          dataSource={regions}
-          pagination={{ pageSize: 12 }}
-          columns={[
-            { title: '区划名称', dataIndex: 'name', render: (v) => <Space><EnvironmentOutlined style={{ color: '#315ACB' }} /><strong>{v}</strong></Space> },
-            { title: '区划编码', dataIndex: 'code', render: (v) => <span className="tq-mono">{v}</span> },
-            { title: '监管层级', dataIndex: 'levelNo', render: (v) => <Tag color="processing">{v}级 · {levelName(v)}</Tag> },
-            { title: '上级区划', dataIndex: 'parentId', render: (pid) => regions.find((x) => x.id === pid)?.name ?? '顶级区划' },
-            { title: '状态', dataIndex: 'status', render: statusTag },
-            {
-              title: '操作',
-              key: 'actions',
-              render: (_, r) => (
-                <Space>
-                  <Button type="link" size="small" onClick={() => { setEditing(r); form.setFieldsValue(r); setModalOpen(true) }}>编辑</Button>
-                  <Popconfirm title={`确认删除区划「${r.name}」？`} onConfirm={() => delMut.mutate(r.id)}>
-                    <Button type="link" danger size="small">删除</Button>
-                  </Popconfirm>
-                </Space>
-              ),
-            },
-          ]}
-        />
-      </Card>
-
-      <Modal title={editing ? `编辑区划 · ${editing.name}` : '新增区划'} open={modalOpen} onCancel={() => setModalOpen(false)} onOk={() => void form.submit()} confirmLoading={saveMut.isPending}>
+      <Modal
+        title={editing ? `编辑区划 · ${editing.name}` : '新增区划'}
+        open={modalOpen}
+        onCancel={() => setModalOpen(false)}
+        onOk={() => void form.submit()}
+        confirmLoading={saveMut.isPending}
+      >
         <Form form={form} layout="vertical" onFinish={(v) => saveMut.mutate(v)}>
           <Form.Item name="parentId" label="上级区划（留空则为顶级区划）">
-            <Select allowClear placeholder="顶级区划" options={regions.filter((x) => x.id !== editing?.id).map((x) => ({ value: x.id, label: `${x.name} (${x.code})` }))} />
+            <Select
+              allowClear
+              placeholder="顶级区划"
+              options={allRegions
+                .filter((x) => x.id !== editing?.id)
+                .map((x) => ({ value: x.id, label: `${x.name} (${x.code})` }))}
+            />
           </Form.Item>
-          <Form.Item name="name" label="区划名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="code" label="区划编码" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="status" label="状态"><Select options={[{ value: 'ACTIVE', label: '已启用' }, { value: 'DISABLED', label: '已停用' }]} /></Form.Item>
+          <Form.Item name="name" label="区划名称" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="code" label="区划编码" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="status" label="状态">
+            <Select
+              options={[
+                { value: 'ACTIVE', label: '已启用' },
+                { value: 'DISABLED', label: '已停用' },
+              ]}
+            />
+          </Form.Item>
         </Form>
       </Modal>
 
-      <Modal title="监管区划层级设置" open={levelOpen} onCancel={() => setLevelOpen(false)} onOk={() => void levelForm.submit()} confirmLoading={saveLevelsMut.isPending}>
-        <Form form={levelForm} layout="vertical" onFinish={(v: { levels: RegionLevelItem[] }) => saveLevelsMut.mutate(v.levels.map((x, i) => ({ levelNo: i + 1, levelName: x.levelName })))}>
+      <Modal
+        title="监管区划层级设置"
+        open={levelOpen}
+        onCancel={() => setLevelOpen(false)}
+        onOk={() => void levelForm.submit()}
+        confirmLoading={saveLevelsMut.isPending}
+      >
+        <Form
+          form={levelForm}
+          layout="vertical"
+          onFinish={(v: { levels: RegionLevelItem[] }) =>
+            saveLevelsMut.mutate(v.levels.map((x, i) => ({ levelNo: i + 1, levelName: x.levelName })))
+          }
+        >
           <Form.List name="levels">
             {(fields, { add, remove }) => (
               <>
                 {fields.map((f, idx) => (
                   <Space key={f.key} align="baseline" style={{ display: 'flex', marginBottom: 8 }}>
                     <Tag color="blue">第 {idx + 1} 级</Tag>
-                    <Form.Item {...f} name={[f.name, 'levelName']} rules={[{ required: true, message: '请输入层级名称' }]} style={{ marginBottom: 0, width: 280 }}>
+                    <Form.Item
+                      {...f}
+                      name={[f.name, 'levelName']}
+                      rules={[{ required: true, message: '请输入层级名称' }]}
+                      style={{ marginBottom: 0, width: 280 }}
+                    >
                       <Input placeholder="例如：省 / 直辖市" />
                     </Form.Item>
-                    {fields.length > 1 && <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(f.name)} />}
+                    {fields.length > 1 && (
+                      <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(f.name)} />
+                    )}
                   </Space>
                 ))}
-                <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ levelName: '' })}>添加下级层级</Button>
+                <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ levelName: '' })}>
+                  添加下级层级
+                </Button>
               </>
             )}
           </Form.List>
@@ -593,98 +736,254 @@ export function RegionsPage() {
 }
 
 // ============================================================================
-// 3. 组织管理 (/iam/organizations) — 含法人/信用代码/联系人/电话/地址/管辖区划，无生效失效期
+// 3. 组织管理 (/iam/organizations)
 // ============================================================================
 export function OrganizationsPage() {
   const api = useFeatureApi()
   const qc = useQueryClient()
   const [msg, ctxHolder] = message.useMessage()
-  const [filters, setFilters] = useState<{ name: string; code: string; regionId?: number; status: string }>({ name: '', code: '', status: '' })
+  const [filters, setFilters] = useState<{ name: string; code: string; regionId?: number; status: string }>({
+    name: '',
+    code: '',
+    status: '',
+  })
+  const { pageNo, pageSize, onPageChange, resetPage } = usePageState(10)
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<OrgItem | null>(null)
   const [form] = Form.useForm()
 
-  const orgsQ = useQuery({ queryKey: ['tq', 'orgs', filters], queryFn: () => api.request<OrgItem[]>('/api/v1/tianquan/organizations', { query: filters }) })
-  const regionsQ = useQuery({ queryKey: ['tq', 'regions-all'], queryFn: () => api.request<RegionItem[]>('/api/v1/tianquan/regions') })
+  const orgsQ = useQuery({
+    queryKey: ['tq', 'orgs-page', filters, pageNo, pageSize],
+    queryFn: () =>
+      api.request<PageData<OrgItem>>('/api/v1/tianquan/organizations/page', {
+        query: { ...filters, pageNo, pageSize },
+      }),
+  })
+  const allOrgsQ = useQuery({
+    queryKey: ['tq', 'orgs-all'],
+    enabled: modalOpen,
+    queryFn: () => api.request<OrgItem[]>('/api/v1/tianquan/organizations'),
+  })
+  const regionsQ = useQuery({
+    queryKey: ['tq', 'regions-all'],
+    queryFn: () => api.request<RegionItem[]>('/api/v1/tianquan/regions'),
+  })
 
   const saveMut = useMutation({
     mutationFn: (v: Record<string, unknown>) =>
       editing
         ? api.request(`/api/v1/tianquan/organizations/${editing.id}`, { method: 'PUT', body: v })
         : api.request('/api/v1/tianquan/organizations', { method: 'POST', body: v }),
-    onSuccess: () => { msg.success(editing ? '组织已更新' : '组织已创建'); setModalOpen(false); void qc.invalidateQueries({ queryKey: ['tq', 'orgs'] }) },
+    onSuccess: () => {
+      msg.success(editing ? '组织已更新' : '组织已创建')
+      setModalOpen(false)
+      void qc.invalidateQueries({ queryKey: ['tq', 'orgs-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'orgs-all'] })
+    },
     onError: (e: Error) => msg.error(e.message),
   })
   const delMut = useMutation({
     mutationFn: (id: number) => api.request(`/api/v1/tianquan/organizations/${id}`, { method: 'DELETE' }),
-    onSuccess: () => { msg.success('组织已删除'); void qc.invalidateQueries({ queryKey: ['tq', 'orgs'] }) },
+    onSuccess: () => {
+      msg.success('组织已删除')
+      void qc.invalidateQueries({ queryKey: ['tq', 'orgs-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'orgs-all'] })
+    },
     onError: (e: Error) => msg.error(e.message),
   })
 
-  const orgs = orgsQ.data ?? []
+  const allOrgs = allOrgsQ.data ?? []
   const regions = regionsQ.data ?? []
 
   return (
     <div className="tq-page">
       {ctxHolder}
-      <div className="tq-header">
-        <h2 className="tq-header-title">组织管理</h2>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); form.setFieldsValue({ status: 'ACTIVE' }); setModalOpen(true) }}>新增组织</Button>
-      </div>
-      <Card className="tq-filter-card" size="small">
-        <Space wrap>
-          <Input placeholder="组织名称" style={{ width: 160 }} value={filters.name} onChange={(e) => setFilters((f) => ({ ...f, name: e.target.value }))} allowClear />
-          <Input placeholder="组织编码" style={{ width: 140 }} value={filters.code} onChange={(e) => setFilters((f) => ({ ...f, code: e.target.value }))} allowClear />
-          <Select placeholder="所属监管区划" style={{ width: 160 }} value={filters.regionId} onChange={(v) => setFilters((f) => ({ ...f, regionId: v }))} allowClear options={regions.map((r) => ({ value: r.id, label: r.name }))} />
-          <Select placeholder="全部状态" style={{ width: 120 }} value={filters.status || undefined} onChange={(v) => setFilters((f) => ({ ...f, status: v ?? '' }))} allowClear options={[{ value: 'ACTIVE', label: '已启用' }, { value: 'DISABLED', label: '已停用' }]} />
-          <Button onClick={() => setFilters({ name: '', code: '', status: '' })}>重置</Button>
-        </Space>
-      </Card>
-      <Card className="tq-table-card" styles={{ body: { padding: 0 } }}>
-        <Table<OrgItem>
-          rowKey="id"
-          loading={orgsQ.isPending}
-          dataSource={orgs}
-          scroll={{ x: 1080 }}
-          columns={[
-            { title: '组织名称', dataIndex: 'name', render: (v) => <Space><BankOutlined style={{ color: '#315ACB' }} /><strong>{v}</strong></Space> },
-            { title: '编码', dataIndex: 'code', render: (v) => <span className="tq-mono">{v}</span> },
-            { title: '所属区划', dataIndex: 'regionName', render: (v) => v ? <Tag color="blue">{v}</Tag> : '—' },
-            { title: '法定代表人', dataIndex: 'legalRep', render: (v) => v || '—' },
-            { title: '统一社会信用代码', dataIndex: 'creditCode', render: (v) => <span className="tq-mono">{v || '—'}</span> },
-            { title: '联系人 / 电话', key: 'contact', render: (_, r) => `${r.contactName || '—'} / ${r.contactPhone || '—'}` },
-            { title: '地址', dataIndex: 'address', ellipsis: true },
-            { title: '状态', dataIndex: 'status', render: statusTag },
-            {
-              title: '操作',
-              key: 'actions',
-              render: (_, r) => (
-                <Space>
-                  <Button type="link" size="small" onClick={() => { setEditing(r); form.setFieldsValue(r); setModalOpen(true) }}>编辑</Button>
-                  <Popconfirm title={`确认删除组织「${r.name}」？`} onConfirm={() => delMut.mutate(r.id)}>
-                    <Button type="link" danger size="small">删除</Button>
-                  </Popconfirm>
-                </Space>
-              ),
-            },
-          ]}
-        />
-      </Card>
+      <WorkspaceList
+        filters={
+          <Flex justify="space-between" align="center" wrap gap={8}>
+            <Space wrap>
+              <Input
+                placeholder="组织名称"
+                style={{ width: 160 }}
+                value={filters.name}
+                onChange={(e) => {
+                  setFilters((f) => ({ ...f, name: e.target.value }))
+                  resetPage()
+                }}
+                allowClear
+              />
+              <Input
+                placeholder="组织编码"
+                style={{ width: 140 }}
+                value={filters.code}
+                onChange={(e) => {
+                  setFilters((f) => ({ ...f, code: e.target.value }))
+                  resetPage()
+                }}
+                allowClear
+              />
+              <Select
+                placeholder="所属监管区划"
+                style={{ width: 160 }}
+                value={filters.regionId}
+                onChange={(v) => {
+                  setFilters((f) => ({ ...f, regionId: v }))
+                  resetPage()
+                }}
+                allowClear
+                options={regions.map((r) => ({ value: r.id, label: r.name }))}
+              />
+              <Select
+                placeholder="全部状态"
+                style={{ width: 120 }}
+                value={filters.status || undefined}
+                onChange={(v) => {
+                  setFilters((f) => ({ ...f, status: v ?? '' }))
+                  resetPage()
+                }}
+                allowClear
+                options={[
+                  { value: 'ACTIVE', label: '已启用' },
+                  { value: 'DISABLED', label: '已停用' },
+                ]}
+              />
+              <Button
+                onClick={() => {
+                  setFilters({ name: '', code: '', status: '' })
+                  resetPage()
+                }}
+              >
+                重置
+              </Button>
+            </Space>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => {
+                setEditing(null)
+                form.resetFields()
+                form.setFieldsValue({ status: 'ACTIVE' })
+                setModalOpen(true)
+              }}
+            >
+              新增组织
+            </Button>
+          </Flex>
+        }
+        table={
+          <Table<OrgItem>
+            rowKey="id"
+            size="middle"
+            pagination={false}
+            loading={orgsQ.isPending}
+            dataSource={orgsQ.data?.records ?? []}
+            scroll={{ x: 1080 }}
+            columns={[
+              {
+                title: '组织名称',
+                dataIndex: 'name',
+                render: (v) => (
+                  <Space>
+                    <BankOutlined style={{ color: '#315ACB' }} />
+                    <strong>{v}</strong>
+                  </Space>
+                ),
+              },
+              { title: '编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
+              { title: '所属区划', dataIndex: 'regionName', render: (v) => (v ? <Tag color="blue">{v}</Tag> : '—') },
+              { title: '法定代表人', dataIndex: 'legalRep', render: (v) => v || '—' },
+              {
+                title: '统一社会信用代码',
+                dataIndex: 'creditCode',
+                render: (v) => <span className="tq-mono">{v || '—'}</span>,
+              },
+              {
+                title: '联系人 / 电话',
+                key: 'contact',
+                render: (_, r) => `${r.contactName || '—'} / ${r.contactPhone || '—'}`,
+              },
+              { title: '地址', dataIndex: 'address', ellipsis: true },
+              { title: '状态', dataIndex: 'status', render: statusTag },
+              {
+                title: '操作',
+                key: 'actions',
+                render: (_, r) => (
+                  <Space>
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => {
+                        setEditing(r)
+                        form.setFieldsValue(r)
+                        setModalOpen(true)
+                      }}
+                    >
+                      编辑
+                    </Button>
+                    <Popconfirm title={`确认删除组织「${r.name}」？`} onConfirm={() => delMut.mutate(r.id)}>
+                      <Button type="link" danger size="small">
+                        删除
+                      </Button>
+                    </Popconfirm>
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        }
+        pagination={buildTablePagination(orgsQ.data?.page, pageNo, pageSize, onPageChange)}
+        pageState={buildPageState(orgsQ)}
+      />
 
-      <Modal title={editing ? `编辑组织 · ${editing.name}` : '新增组织'} open={modalOpen} width={660} onCancel={() => setModalOpen(false)} onOk={() => void form.submit()} confirmLoading={saveMut.isPending}>
+      <Modal
+        title={editing ? `编辑组织 · ${editing.name}` : '新增组织'}
+        open={modalOpen}
+        width={660}
+        onCancel={() => setModalOpen(false)}
+        onOk={() => void form.submit()}
+        confirmLoading={saveMut.isPending}
+      >
         <Form form={form} layout="vertical" onFinish={(v) => saveMut.mutate(v)}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px' }}>
-            <Form.Item name="name" label="组织名称" rules={[{ required: true }]}><Input /></Form.Item>
-            <Form.Item name="code" label="组织编码" rules={[{ required: true }]}><Input /></Form.Item>
-            <Form.Item name="parentId" label="上级组织"><Select allowClear options={orgs.filter((x) => x.id !== editing?.id).map((x) => ({ value: x.id, label: x.name }))} /></Form.Item>
-            <Form.Item name="regionId" label="所属监管区划"><Select allowClear options={regions.map((r) => ({ value: r.id, label: `${r.name} (${r.code})` }))} /></Form.Item>
-            <Form.Item name="legalRep" label="法定代表人"><Input /></Form.Item>
-            <Form.Item name="creditCode" label="统一社会信用代码"><Input /></Form.Item>
-            <Form.Item name="contactName" label="联系人"><Input /></Form.Item>
-            <Form.Item name="contactPhone" label="联系电话"><Input /></Form.Item>
+            <Form.Item name="name" label="组织名称" rules={[{ required: true }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item name="code" label="组织编码" rules={[{ required: true }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item name="parentId" label="上级组织">
+              <Select
+                allowClear
+                options={allOrgs.filter((x) => x.id !== editing?.id).map((x) => ({ value: x.id, label: x.name }))}
+              />
+            </Form.Item>
+            <Form.Item name="regionId" label="所属监管区划">
+              <Select allowClear options={regions.map((r) => ({ value: r.id, label: `${r.name} (${r.code})` }))} />
+            </Form.Item>
+            <Form.Item name="legalRep" label="法定代表人">
+              <Input />
+            </Form.Item>
+            <Form.Item name="creditCode" label="统一社会信用代码">
+              <Input />
+            </Form.Item>
+            <Form.Item name="contactName" label="联系人">
+              <Input />
+            </Form.Item>
+            <Form.Item name="contactPhone" label="联系电话">
+              <Input />
+            </Form.Item>
           </div>
-          <Form.Item name="address" label="注册 / 办公地址"><Input /></Form.Item>
-          <Form.Item name="status" label="状态"><Select options={[{ value: 'ACTIVE', label: '已启用' }, { value: 'DISABLED', label: '已停用' }]} /></Form.Item>
+          <Form.Item name="address" label="注册 / 办公地址">
+            <Input />
+          </Form.Item>
+          <Form.Item name="status" label="状态">
+            <Select
+              options={[
+                { value: 'ACTIVE', label: '已启用' },
+                { value: 'DISABLED', label: '已停用' },
+              ]}
+            />
+          </Form.Item>
         </Form>
       </Modal>
     </div>
@@ -692,7 +991,7 @@ export function OrganizationsPage() {
 }
 
 // ============================================================================
-// 4. 部门管理 (/iam/departments) — 左侧组织树 + 右侧多级部门表（无成本中心）
+// 4. 部门管理 (/iam/departments) — Ant Design Splitter + Menu + WorkspaceList
 // ============================================================================
 export function DepartmentsPage() {
   const api = useFeatureApi()
@@ -700,96 +999,231 @@ export function DepartmentsPage() {
   const [msg, ctxHolder] = message.useMessage()
   const [selectedOrgId, setSelectedOrgId] = useState<number | undefined>()
   const [filters, setFilters] = useState({ name: '', code: '', status: '' })
+  const { pageNo, pageSize, onPageChange, resetPage } = usePageState(10)
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<DeptItem | null>(null)
   const [form] = Form.useForm()
 
-  const orgsQ = useQuery({ queryKey: ['tq', 'orgs-all'], queryFn: () => api.request<OrgItem[]>('/api/v1/tianquan/organizations') })
+  const orgsQ = useQuery({
+    queryKey: ['tq', 'orgs-all'],
+    queryFn: () => api.request<OrgItem[]>('/api/v1/tianquan/organizations'),
+  })
+  const allDeptsQ = useQuery({
+    queryKey: ['tq', 'depts-all'],
+    queryFn: () => api.request<DeptItem[]>('/api/v1/tianquan/departments'),
+  })
   const deptsQ = useQuery({
-    queryKey: ['tq', 'depts', selectedOrgId, filters],
-    queryFn: () => api.request<DeptItem[]>('/api/v1/tianquan/departments', { query: { ...filters, orgId: selectedOrgId } }),
+    queryKey: ['tq', 'depts-page', selectedOrgId, filters, pageNo, pageSize],
+    queryFn: () =>
+      api.request<PageData<DeptItem>>('/api/v1/tianquan/departments/page', {
+        query: { ...filters, orgId: selectedOrgId, pageNo, pageSize },
+      }),
   })
   const saveMut = useMutation({
     mutationFn: (v: Record<string, unknown>) =>
       editing
         ? api.request(`/api/v1/tianquan/departments/${editing.id}`, { method: 'PUT', body: v })
         : api.request('/api/v1/tianquan/departments', { method: 'POST', body: v }),
-    onSuccess: () => { msg.success(editing ? '部门已更新' : '部门已新增'); setModalOpen(false); void qc.invalidateQueries({ queryKey: ['tq', 'depts'] }) },
+    onSuccess: () => {
+      msg.success(editing ? '部门已更新' : '部门已新增')
+      setModalOpen(false)
+      void qc.invalidateQueries({ queryKey: ['tq', 'depts-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'depts-all'] })
+    },
     onError: (e: Error) => msg.error(e.message),
   })
   const delMut = useMutation({
     mutationFn: (id: number) => api.request(`/api/v1/tianquan/departments/${id}`, { method: 'DELETE' }),
-    onSuccess: () => { msg.success('部门已删除'); void qc.invalidateQueries({ queryKey: ['tq', 'depts'] }) },
+    onSuccess: () => {
+      msg.success('部门已删除')
+      void qc.invalidateQueries({ queryKey: ['tq', 'depts-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'depts-all'] })
+    },
     onError: (e: Error) => msg.error(e.message),
   })
 
   const orgs = orgsQ.data ?? []
-  const depts = deptsQ.data ?? []
+  const allDepts = allDeptsQ.data ?? []
 
   return (
     <div className="tq-page">
       {ctxHolder}
-      <div className="tq-header">
-        <h2 className="tq-header-title">部门管理</h2>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); form.setFieldsValue({ orgId: selectedOrgId ?? orgs[0]?.id, status: 'ACTIVE' }); setModalOpen(true) }}>新增部门</Button>
-      </div>
-      <div className="tq-split">
-        <Card className="tq-tree-card" size="small" title="组织列表">
-          <button type="button" className={`tq-tree-node ${selectedOrgId === undefined ? 'active' : ''}`} onClick={() => setSelectedOrgId(undefined)}>
-            <span>🏢 全部组织</span><Tag>{orgs.length}</Tag>
-          </button>
-          {orgs.map((o) => (
-            <button type="button" key={o.id} className={`tq-tree-node ${selectedOrgId === o.id ? 'active' : ''}`} onClick={() => setSelectedOrgId(o.id)}>
-              <span>{o.name}</span>
-            </button>
-          ))}
-        </Card>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <Card className="tq-filter-card" size="small">
-            <Space wrap>
-              <Input placeholder="部门名称" style={{ width: 160 }} value={filters.name} onChange={(e) => setFilters((f) => ({ ...f, name: e.target.value }))} allowClear />
-              <Input placeholder="部门编码" style={{ width: 150 }} value={filters.code} onChange={(e) => setFilters((f) => ({ ...f, code: e.target.value }))} allowClear />
-              <Select placeholder="全部状态" style={{ width: 120 }} value={filters.status || undefined} onChange={(v) => setFilters((f) => ({ ...f, status: v ?? '' }))} allowClear options={[{ value: 'ACTIVE', label: '已启用' }, { value: 'DISABLED', label: '已停用' }]} />
-              <Button onClick={() => setFilters({ name: '', code: '', status: '' })}>重置</Button>
-            </Space>
-          </Card>
-          <Card className="tq-table-card" styles={{ body: { padding: 0 } }}>
-            <Table<DeptItem>
-              rowKey="id"
-              loading={deptsQ.isPending}
-              dataSource={depts}
-              columns={[
-                { title: '部门名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
-                { title: '部门编码', dataIndex: 'code', render: (v) => <span className="tq-mono">{v}</span> },
-                { title: '归属组织', dataIndex: 'orgName' },
-                { title: '上级部门', dataIndex: 'parentId', render: (pid) => depts.find((x) => x.id === pid)?.name ?? '顶级部门' },
-                { title: '负责人', dataIndex: 'managerName', render: (v) => v || '—' },
-                { title: '状态', dataIndex: 'status', render: statusTag },
+      <Splitter className="tq-splitter">
+        <Splitter.Panel defaultSize={248} min={200} max={360} className="tq-splitter-left">
+          <Card size="small" title="归属组织" className="tq-side-card" styles={{ body: { padding: 6 } }}>
+            <Menu
+              mode="inline"
+              className="tq-side-menu"
+              selectedKeys={[selectedOrgId === undefined ? 'all' : String(selectedOrgId)]}
+              onClick={({ key }) => {
+                setSelectedOrgId(key === 'all' ? undefined : Number(key))
+                resetPage()
+              }}
+              items={[
                 {
-                  title: '操作',
-                  key: 'actions',
-                  render: (_, r) => (
-                    <Space>
-                      <Button type="link" size="small" onClick={() => { setEditing(r); form.setFieldsValue(r); setModalOpen(true) }}>编辑</Button>
-                      <Popconfirm title={`确认删除部门「${r.name}」？`} onConfirm={() => delMut.mutate(r.id)}>
-                        <Button type="link" danger size="small">删除</Button>
-                      </Popconfirm>
-                    </Space>
+                  key: 'all',
+                  icon: <ApartmentOutlined />,
+                  label: (
+                    <Flex justify="space-between" align="center">
+                      <span>全部组织</span>
+                      <Tag style={{ marginInlineEnd: 0 }}>{orgs.length}</Tag>
+                    </Flex>
                   ),
                 },
+                ...orgs.map((o) => ({
+                  key: String(o.id),
+                  icon: <BankOutlined />,
+                  label: o.name,
+                })),
               ]}
             />
           </Card>
-        </div>
-      </div>
+        </Splitter.Panel>
+        <Splitter.Panel className="tq-splitter-right">
+          <WorkspaceList
+            filters={
+              <Flex justify="space-between" align="center" wrap gap={8}>
+                <Space wrap>
+                  <Input
+                    placeholder="部门名称"
+                    style={{ width: 160 }}
+                    value={filters.name}
+                    onChange={(e) => {
+                      setFilters((f) => ({ ...f, name: e.target.value }))
+                      resetPage()
+                    }}
+                    allowClear
+                  />
+                  <Input
+                    placeholder="部门编码"
+                    style={{ width: 150 }}
+                    value={filters.code}
+                    onChange={(e) => {
+                      setFilters((f) => ({ ...f, code: e.target.value }))
+                      resetPage()
+                    }}
+                    allowClear
+                  />
+                  <Select
+                    placeholder="全部状态"
+                    style={{ width: 120 }}
+                    value={filters.status || undefined}
+                    onChange={(v) => {
+                      setFilters((f) => ({ ...f, status: v ?? '' }))
+                      resetPage()
+                    }}
+                    allowClear
+                    options={[
+                      { value: 'ACTIVE', label: '已启用' },
+                      { value: 'DISABLED', label: '已停用' },
+                    ]}
+                  />
+                  <Button
+                    onClick={() => {
+                      setFilters({ name: '', code: '', status: '' })
+                      resetPage()
+                    }}
+                  >
+                    重置
+                  </Button>
+                </Space>
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    setEditing(null)
+                    form.resetFields()
+                    form.setFieldsValue({ orgId: selectedOrgId ?? orgs[0]?.id, status: 'ACTIVE' })
+                    setModalOpen(true)
+                  }}
+                >
+                  新增部门
+                </Button>
+              </Flex>
+            }
+            table={
+              <Table<DeptItem>
+                rowKey="id"
+                size="middle"
+                pagination={false}
+                loading={deptsQ.isPending}
+                dataSource={deptsQ.data?.records ?? []}
+                columns={[
+                  { title: '部门名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
+                  { title: '部门编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
+                  { title: '归属组织', dataIndex: 'orgName' },
+                  {
+                    title: '上级部门',
+                    dataIndex: 'parentId',
+                    render: (pid) => allDepts.find((x) => x.id === pid)?.name ?? '顶级部门',
+                  },
+                  { title: '负责人', dataIndex: 'managerName', render: (v) => v || '—' },
+                  { title: '状态', dataIndex: 'status', render: statusTag },
+                  {
+                    title: '操作',
+                    key: 'actions',
+                    render: (_, r) => (
+                      <Space>
+                        <Button
+                          type="link"
+                          size="small"
+                          onClick={() => {
+                            setEditing(r)
+                            form.setFieldsValue(r)
+                            setModalOpen(true)
+                          }}
+                        >
+                          编辑
+                        </Button>
+                        <Popconfirm title={`确认删除部门「${r.name}」？`} onConfirm={() => delMut.mutate(r.id)}>
+                          <Button type="link" danger size="small">
+                            删除
+                          </Button>
+                        </Popconfirm>
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            }
+            pagination={buildTablePagination(deptsQ.data?.page, pageNo, pageSize, onPageChange)}
+            pageState={buildPageState(deptsQ)}
+          />
+        </Splitter.Panel>
+      </Splitter>
 
-      <Modal title={editing ? `编辑部门 · ${editing.name}` : '新增部门'} open={modalOpen} onCancel={() => setModalOpen(false)} onOk={() => void form.submit()} confirmLoading={saveMut.isPending}>
+      <Modal
+        title={editing ? `编辑部门 · ${editing.name}` : '新增部门'}
+        open={modalOpen}
+        onCancel={() => setModalOpen(false)}
+        onOk={() => void form.submit()}
+        confirmLoading={saveMut.isPending}
+      >
         <Form form={form} layout="vertical" onFinish={(v) => saveMut.mutate(v)}>
-          <Form.Item name="orgId" label="归属组织" rules={[{ required: true }]}><Select options={orgs.map((o) => ({ value: o.id, label: o.name }))} /></Form.Item>
-          <Form.Item name="parentId" label="上级部门"><Select allowClear placeholder="顶级部门" options={depts.filter((x) => x.id !== editing?.id).map((d) => ({ value: d.id, label: d.name }))} /></Form.Item>
-          <Form.Item name="name" label="部门名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="code" label="部门编码" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="status" label="状态"><Select options={[{ value: 'ACTIVE', label: '已启用' }, { value: 'DISABLED', label: '已停用' }]} /></Form.Item>
+          <Form.Item name="orgId" label="归属组织" rules={[{ required: true }]}>
+            <Select options={orgs.map((o) => ({ value: o.id, label: o.name }))} />
+          </Form.Item>
+          <Form.Item name="parentId" label="上级部门">
+            <Select
+              allowClear
+              placeholder="顶级部门"
+              options={allDepts.filter((x) => x.id !== editing?.id).map((d) => ({ value: d.id, label: d.name }))}
+            />
+          </Form.Item>
+          <Form.Item name="name" label="部门名称" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="code" label="部门编码" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="status" label="状态">
+            <Select
+              options={[
+                { value: 'ACTIVE', label: '已启用' },
+                { value: 'DISABLED', label: '已停用' },
+              ]}
+            />
+          </Form.Item>
         </Form>
       </Modal>
     </div>
@@ -797,20 +1231,31 @@ export function DepartmentsPage() {
 }
 
 // ============================================================================
-// 5. 岗位管理 (/iam/positions) — 基本序列 P1-P9 / 管理序列 M1-M9（P6起），在职占用禁止停用/删除
+// 5. 岗位管理 (/iam/positions)
 // ============================================================================
 export function PositionsPage() {
   const api = useFeatureApi()
   const qc = useQueryClient()
   const [msg, ctxHolder] = message.useMessage()
   const [filters, setFilters] = useState({ name: '', code: '', sequence: '', status: '' })
+  const { pageNo, pageSize, onPageChange, resetPage } = usePageState(10)
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<PositionItem | null>(null)
   const [form] = Form.useForm()
   const seqWatch = Form.useWatch('sequence', form) as 'BASIC' | 'MANAGEMENT' | undefined
 
-  const deptsQ = useQuery({ queryKey: ['tq', 'depts-all'], queryFn: () => api.request<DeptItem[]>('/api/v1/tianquan/departments') })
-  const posQ = useQuery({ queryKey: ['tq', 'positions', filters], queryFn: () => api.request<PositionItem[]>('/api/v1/tianquan/positions', { query: filters }) })
+  const deptsQ = useQuery({
+    queryKey: ['tq', 'depts-all'],
+    enabled: modalOpen,
+    queryFn: () => api.request<DeptItem[]>('/api/v1/tianquan/departments'),
+  })
+  const posQ = useQuery({
+    queryKey: ['tq', 'positions-page', filters, pageNo, pageSize],
+    queryFn: () =>
+      api.request<PageData<PositionItem>>('/api/v1/tianquan/positions/page', {
+        query: { ...filters, pageNo, pageSize },
+      }),
+  })
 
   const gradeOptions = useMemo(() => {
     const prefix = seqWatch === 'MANAGEMENT' ? 'M' : 'P'
@@ -822,77 +1267,193 @@ export function PositionsPage() {
       editing
         ? api.request(`/api/v1/tianquan/positions/${editing.id}`, { method: 'PUT', body: v })
         : api.request('/api/v1/tianquan/positions', { method: 'POST', body: v }),
-    onSuccess: () => { msg.success(editing ? '岗位已更新' : '岗位已新增'); setModalOpen(false); void qc.invalidateQueries({ queryKey: ['tq', 'positions'] }) },
+    onSuccess: () => {
+      msg.success(editing ? '岗位已更新' : '岗位已新增')
+      setModalOpen(false)
+      void qc.invalidateQueries({ queryKey: ['tq', 'positions-page'] })
+    },
     onError: (e: Error) => msg.error(e.message),
   })
   const delMut = useMutation({
     mutationFn: (id: number) => api.request(`/api/v1/tianquan/positions/${id}`, { method: 'DELETE' }),
-    onSuccess: () => { msg.success('岗位已删除'); void qc.invalidateQueries({ queryKey: ['tq', 'positions'] }) },
+    onSuccess: () => {
+      msg.success('岗位已删除')
+      void qc.invalidateQueries({ queryKey: ['tq', 'positions-page'] })
+    },
     onError: (e: Error) => msg.error(e.message),
   })
 
   return (
     <div className="tq-page">
       {ctxHolder}
-      <div className="tq-header">
-        <h2 className="tq-header-title">岗位管理</h2>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); form.setFieldsValue({ sequence: 'BASIC', grade: 'P5', status: 'ACTIVE' }); setModalOpen(true) }}>新增岗位</Button>
-      </div>
-      <Card className="tq-filter-card" size="small">
-        <Space wrap>
-          <Input placeholder="岗位名称" style={{ width: 160 }} value={filters.name} onChange={(e) => setFilters((f) => ({ ...f, name: e.target.value }))} allowClear />
-          <Input placeholder="岗位编码" style={{ width: 150 }} value={filters.code} onChange={(e) => setFilters((f) => ({ ...f, code: e.target.value }))} allowClear />
-          <Select placeholder="岗位序列" style={{ width: 150 }} value={filters.sequence || undefined} onChange={(v) => setFilters((f) => ({ ...f, sequence: v ?? '' }))} allowClear options={[{ value: 'BASIC', label: '基本序列 (P1-P9)' }, { value: 'MANAGEMENT', label: '管理序列 (M1-M9)' }]} />
-          <Select placeholder="全部状态" style={{ width: 120 }} value={filters.status || undefined} onChange={(v) => setFilters((f) => ({ ...f, status: v ?? '' }))} allowClear options={[{ value: 'ACTIVE', label: '已启用' }, { value: 'DISABLED', label: '已停用' }]} />
-          <Button onClick={() => setFilters({ name: '', code: '', sequence: '', status: '' })}>重置</Button>
-        </Space>
-      </Card>
-      <Card className="tq-table-card" styles={{ body: { padding: 0 } }}>
-        <Table<PositionItem>
-          rowKey="id"
-          loading={posQ.isPending}
-          dataSource={posQ.data ?? []}
-          columns={[
-            { title: '岗位名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
-            { title: '岗位编码', dataIndex: 'code', render: (v) => <span className="tq-mono">{v}</span> },
-            { title: '岗位序列', dataIndex: 'sequence', render: (v) => <Tag color={v === 'MANAGEMENT' ? 'purple' : 'blue'}>{v === 'MANAGEMENT' ? '管理序列 (P6起)' : '基本序列'}</Tag> },
-            { title: '标准职级', dataIndex: 'grade', render: (v) => <Tag>{v}</Tag> },
-            { title: '所属部门', dataIndex: 'deptName', render: (v) => v || '—' },
-            { title: '在职人数', dataIndex: 'activeStaffCount', render: (n) => `${n} 人` },
-            { title: '状态', dataIndex: 'status', render: statusTag },
-            {
-              title: '操作',
-              key: 'actions',
-              render: (_, r) => (
-                <Space>
-                  <Button type="link" size="small" onClick={() => { setEditing(r); form.setFieldsValue(r); setModalOpen(true) }}>编辑</Button>
-                  <Popconfirm title={`确认删除岗位「${r.name}」？`} onConfirm={() => delMut.mutate(r.id)}>
-                    <Button type="link" danger size="small">删除</Button>
-                  </Popconfirm>
-                </Space>
-              ),
-            },
-          ]}
-        />
-      </Card>
+      <WorkspaceList
+        filters={
+          <Flex justify="space-between" align="center" wrap gap={8}>
+            <Space wrap>
+              <Input
+                placeholder="岗位名称"
+                style={{ width: 160 }}
+                value={filters.name}
+                onChange={(e) => {
+                  setFilters((f) => ({ ...f, name: e.target.value }))
+                  resetPage()
+                }}
+                allowClear
+              />
+              <Input
+                placeholder="岗位编码"
+                style={{ width: 150 }}
+                value={filters.code}
+                onChange={(e) => {
+                  setFilters((f) => ({ ...f, code: e.target.value }))
+                  resetPage()
+                }}
+                allowClear
+              />
+              <Select
+                placeholder="岗位序列"
+                style={{ width: 160 }}
+                value={filters.sequence || undefined}
+                onChange={(v) => {
+                  setFilters((f) => ({ ...f, sequence: v ?? '' }))
+                  resetPage()
+                }}
+                allowClear
+                options={[
+                  { value: 'BASIC', label: '基本序列 (P1-P9)' },
+                  { value: 'MANAGEMENT', label: '管理序列 (M1-M9)' },
+                ]}
+              />
+              <Select
+                placeholder="全部状态"
+                style={{ width: 120 }}
+                value={filters.status || undefined}
+                onChange={(v) => {
+                  setFilters((f) => ({ ...f, status: v ?? '' }))
+                  resetPage()
+                }}
+                allowClear
+                options={[
+                  { value: 'ACTIVE', label: '已启用' },
+                  { value: 'DISABLED', label: '已停用' },
+                ]}
+              />
+              <Button
+                onClick={() => {
+                  setFilters({ name: '', code: '', sequence: '', status: '' })
+                  resetPage()
+                }}
+              >
+                重置
+              </Button>
+            </Space>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => {
+                setEditing(null)
+                form.resetFields()
+                form.setFieldsValue({ sequence: 'BASIC', grade: 'P5', status: 'ACTIVE' })
+                setModalOpen(true)
+              }}
+            >
+              新增岗位
+            </Button>
+          </Flex>
+        }
+        table={
+          <Table<PositionItem>
+            rowKey="id"
+            size="middle"
+            pagination={false}
+            loading={posQ.isPending}
+            dataSource={posQ.data?.records ?? []}
+            columns={[
+              { title: '岗位名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
+              { title: '岗位编码', dataIndex: 'code', render: (v) => <Typography.Text code>{v}</Typography.Text> },
+              {
+                title: '岗位序列',
+                dataIndex: 'sequence',
+                render: (v) => (
+                  <Tag color={v === 'MANAGEMENT' ? 'purple' : 'blue'}>
+                    {v === 'MANAGEMENT' ? '管理序列 (P6起)' : '基本序列'}
+                  </Tag>
+                ),
+              },
+              { title: '标准职级', dataIndex: 'grade', render: (v) => <Tag>{v}</Tag> },
+              { title: '所属部门', dataIndex: 'deptName', render: (v) => v || '—' },
+              { title: '在职人数', dataIndex: 'activeStaffCount', render: (n) => `${n} 人` },
+              { title: '状态', dataIndex: 'status', render: statusTag },
+              {
+                title: '操作',
+                key: 'actions',
+                render: (_, r) => (
+                  <Space>
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => {
+                        setEditing(r)
+                        form.setFieldsValue(r)
+                        setModalOpen(true)
+                      }}
+                    >
+                      编辑
+                    </Button>
+                    <Popconfirm title={`确认删除岗位「${r.name}」？`} onConfirm={() => delMut.mutate(r.id)}>
+                      <Button type="link" danger size="small">
+                        删除
+                      </Button>
+                    </Popconfirm>
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        }
+        pagination={buildTablePagination(posQ.data?.page, pageNo, pageSize, onPageChange)}
+        pageState={buildPageState(posQ)}
+      />
 
-      <Modal title={editing ? `编辑岗位 · ${editing.name}` : '新增岗位'} open={modalOpen} onCancel={() => setModalOpen(false)} onOk={() => void form.submit()} confirmLoading={saveMut.isPending}>
+      <Modal
+        title={editing ? `编辑岗位 · ${editing.name}` : '新增岗位'}
+        open={modalOpen}
+        onCancel={() => setModalOpen(false)}
+        onOk={() => void form.submit()}
+        confirmLoading={saveMut.isPending}
+      >
         <Form form={form} layout="vertical" onFinish={(v) => saveMut.mutate(v)}>
-          <Form.Item name="name" label="岗位名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="code" label="岗位编码" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="deptId" label="所属部门"><Select allowClear options={(deptsQ.data ?? []).map((d) => ({ value: d.id, label: d.name }))} /></Form.Item>
+          <Form.Item name="name" label="岗位名称" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="code" label="岗位编码" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="deptId" label="所属部门">
+            <Select allowClear options={(deptsQ.data ?? []).map((d) => ({ value: d.id, label: d.name }))} />
+          </Form.Item>
           <Space style={{ width: '100%' }} size={12}>
             <Form.Item name="sequence" label="岗位序列" style={{ flex: 1 }} rules={[{ required: true }]}>
               <Select
                 onChange={(v) => form.setFieldValue('grade', v === 'MANAGEMENT' ? 'M1' : 'P5')}
-                options={[{ value: 'BASIC', label: '基本序列 (P1-P9)' }, { value: 'MANAGEMENT', label: '管理序列 (M1-M9, P6起)' }]}
+                options={[
+                  { value: 'BASIC', label: '基本序列 (P1-P9)' },
+                  { value: 'MANAGEMENT', label: '管理序列 (M1-M9, P6起)' },
+                ]}
               />
             </Form.Item>
             <Form.Item name="grade" label="标准职级" style={{ flex: 1 }} rules={[{ required: true }]}>
               <Select options={gradeOptions} />
             </Form.Item>
           </Space>
-          <Form.Item name="status" label="状态"><Select options={[{ value: 'ACTIVE', label: '已启用' }, { value: 'DISABLED', label: '已停用' }]} /></Form.Item>
+          <Form.Item name="status" label="状态">
+            <Select
+              options={[
+                { value: 'ACTIVE', label: '已启用' },
+                { value: 'DISABLED', label: '已停用' },
+              ]}
+            />
+          </Form.Item>
         </Form>
       </Modal>
     </div>
