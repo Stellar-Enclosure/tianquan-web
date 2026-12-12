@@ -23,6 +23,7 @@ import {
   message,
 } from 'antd'
 import { useFeatureApi } from '../../api/tianquanClient'
+import { formatLocalDateTime, getBrowserTimeZone } from '../../utils/dateTime'
 import type {
   DeviceSessionItem,
   OAuthClientItem,
@@ -324,6 +325,8 @@ export function SessionsPage() {
             { title: '设备 / 平台', dataIndex: 'platform' },
             { title: '接入客户端', dataIndex: 'clientName' },
             { title: '来源 IP', dataIndex: 'ipAddress', render: (v) => <span className="tq-mono">{v}</span> },
+            { title: '登录时间', dataIndex: 'loginAt', width: 175, render: (v) => <span className="tq-mono">{formatLocalDateTime(v)}</span> },
+            { title: '过期时间', dataIndex: 'expiresAt', width: 175, render: (v) => <span className="tq-mono">{formatLocalDateTime(v)}</span> },
             {
               title: '操作',
               key: 'actions',
@@ -387,8 +390,8 @@ export function SigningKeysPage() {
             { title: '算法', dataIndex: 'algorithm', render: (v) => <Tag>{v}</Tag> },
             { title: '用途', dataIndex: 'use', render: (v) => <span className="tq-mono">{v}</span> },
             { title: '密钥状态', dataIndex: 'keyStatus', render: (s) => s === 'ACTIVE' ? <Tag color="success">主签发 (ACTIVE)</Tag> : <Tag color="warning">仅验签 (VERIFY_ONLY)</Tag> },
-            { title: '创建时间', dataIndex: 'createdAt', render: (v) => String(v ?? '').slice(0, 19).replace('T', ' ') },
-            { title: '计划过期时间', dataIndex: 'expiresAt', render: (v) => String(v ?? '').slice(0, 19).replace('T', ' ') },
+            { title: '创建时间', dataIndex: 'createdAt', width: 175, render: (v) => <span className="tq-mono">{formatLocalDateTime(v)}</span> },
+            { title: '计划过期时间', dataIndex: 'expiresAt', width: 175, render: (v) => <span className="tq-mono">{formatLocalDateTime(v)}</span> },
             {
               title: '操作',
               key: 'actions',
@@ -468,7 +471,7 @@ export function OperationLogsPage() {
           scroll={{ x: 1120 }}
           columns={[
             { title: 'ID', dataIndex: 'id', width: 80, render: (v) => <span className="tq-mono">{v}</span> },
-            { title: '时间戳', dataIndex: 'timestamp', width: 170, render: (v) => String(v ?? '').slice(0, 19).replace('T', ' ') },
+            { title: `时间 (${getBrowserTimeZone()})`, dataIndex: 'timestamp', width: 185, render: (v) => <span className="tq-mono">{formatLocalDateTime(v)}</span> },
             { title: '业务 (biz)', dataIndex: 'biz', render: (v) => <Tag>{v}</Tag> },
             { title: '租户 / 应用', key: 'ta', render: (_, r) => <span className="tq-mono">{r.tenantCode ?? r.tenantId} / {r.appCode}</span> },
             { title: '操作职员 / 组织', key: 'so', render: (_, r) => `${r.staffName ?? r.staffId ?? '—'} (${r.orgName ?? r.orgId ?? '—'})` },
@@ -490,6 +493,9 @@ export function OperationLogsPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontSize: 13 }}>
               <strong>{detailLog.biz}</strong> · <span className="tq-mono">{detailLog.action}</span> · {detailLog.tenantCode ?? detailLog.tenantId}
+              <div className="tq-mono" style={{ color: '#64748b', marginTop: 4 }}>
+                {formatLocalDateTime(detailLog.timestamp)} ({getBrowserTimeZone()})
+              </div>
             </div>
             <pre className="tq-json-pre">{JSON.stringify(detailLog.summary, null, 2)}</pre>
           </div>

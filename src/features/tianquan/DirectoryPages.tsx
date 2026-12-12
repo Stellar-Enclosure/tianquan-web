@@ -28,6 +28,7 @@ import {
   message,
 } from 'antd'
 import { useFeatureApi } from '../../api/tianquanClient'
+import { formatLocalDateTime } from '../../utils/dateTime'
 import type {
   CatalogApp,
   DeptItem,
@@ -51,7 +52,7 @@ const routeSyncTag = (status?: string, msg?: string, syncedAt?: string | null) =
     SKIPPED: { color: 'processing', label: '本地跳过' },
   }
   const info = map[status || 'PENDING'] ?? { color: 'default', label: status || '待下发' }
-  const tip = [msg, syncedAt ? `最近同步: ${new Date(syncedAt).toLocaleString()}` : ''].filter(Boolean).join(' · ')
+  const tip = [msg, syncedAt ? `最近同步: ${formatLocalDateTime(syncedAt)}` : ''].filter(Boolean).join(' · ')
   return (
     <Tooltip title={tip || '点击“下发路由”同步至 Cilium Gateway API'}>
       <Tag color={info.color} style={{ cursor: 'help' }}>

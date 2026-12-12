@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import App from './App'
 import { accessLevelLabel, isScopeWithin } from './features/tianquan/types'
+import { formatLocalDateTime } from './utils/dateTime'
 
 describe('Tianquan unified DataScope policy helpers', () => {
   it('enforces ButtonScope <= PageQueryScope containment', () => {
@@ -13,6 +14,12 @@ describe('Tianquan unified DataScope policy helpers', () => {
     expect(isScopeWithin('DEPT_AND_SUB', 'ORG')).toBe(true)
     expect(accessLevelLabel('MASKED')).toBe('脱敏可见')
     expect(accessLevelLabel('WRITABLE')).toBe('明文可写')
+  })
+
+  it('formats UTC timestamps in the browser local timezone', () => {
+    const formatted = formatLocalDateTime('2026-12-12T00:00:00Z')
+    expect(formatted).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    expect(formatLocalDateTime('2026-12-12 00:00:00')).toBe(formatted)
   })
 })
 
