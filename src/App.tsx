@@ -6,6 +6,7 @@ import {
   AppstoreOutlined,
   AuditOutlined,
   BankOutlined,
+  CheckOutlined,
   ClusterOutlined,
   EnvironmentOutlined,
   GlobalOutlined,
@@ -19,7 +20,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons'
-import { Button, ConfigProvider, Space, Spin, Typography } from 'antd'
+import { ConfigProvider, Spin, Typography } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import enUS from 'antd/locale/en_US'
 import {
@@ -281,26 +282,35 @@ function TianquanStandaloneShell({
         onNavigate: (item) => {
           if (item.path) navigate(item.path)
         },
-        actions: (
-          <Space size={8}>
-            <Button
-              size="small"
-              type="text"
-              icon={<GlobalOutlined />}
-              onClick={() => onLocaleChange(isEn ? 'zh-CN' : 'en-US')}
-            >
-              {isEn ? '中文' : 'EN'}
-            </Button>
-          </Space>
-        ),
         user: {
           name: me.realName || me.username,
           description: (me.roleNames || []).join(' / ') || (me.superAdmin ? (isEn ? 'Super Admin' : '系统超级管理员') : ''),
           menu: [
             {
+              key: 'language',
+              icon: <GlobalOutlined />,
+              label: isEn ? 'Language' : '语言',
+              children: [
+                {
+                  key: 'lang-zh',
+                  label: '简体中文',
+                  extra: !isEn ? <CheckOutlined /> : undefined,
+                  onClick: () => onLocaleChange('zh-CN'),
+                },
+                {
+                  key: 'lang-en',
+                  label: 'English',
+                  extra: isEn ? <CheckOutlined /> : undefined,
+                  onClick: () => onLocaleChange('en-US'),
+                },
+              ],
+            },
+            { type: 'divider' as const },
+            {
               key: 'logout',
               icon: <LogoutOutlined />,
               label: isEn ? 'Sign Out' : '退出登录',
+              danger: true,
               onClick: () => {
                 void logout().then(() => {
                   queryClient.clear()
