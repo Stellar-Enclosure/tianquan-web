@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, MemoryRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import {
@@ -19,7 +19,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons'
-import { Button, ConfigProvider, Select, Space, Spin, Tag, Typography } from 'antd'
+import { Button, ConfigProvider, Space, Spin, Typography } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import enUS from 'antd/locale/en_US'
 import {
@@ -54,6 +54,19 @@ import {
 } from './features/tianquan/OAuthAndLogPages'
 import './features/tianquan/unified.css'
 
+const LOCALE_STORAGE_KEY = 'stellar.portal.tianshu.locale'
+
+function readStoredLocale(): 'zh-CN' | 'en-US' {
+  try {
+    const saved = localStorage.getItem(LOCALE_STORAGE_KEY)
+    if (saved?.toLowerCase().startsWith('en')) return 'en-US'
+    if (saved?.toLowerCase().startsWith('zh')) return 'zh-CN'
+  } catch {
+    // ignore
+  }
+  return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN'
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -66,8 +79,10 @@ const queryClient = new QueryClient({
 interface PageEntry {
   key: string
   groupKey: string
-  group: '目录' | '授权' | '身份与安全' | '日志'
-  label: string
+  groupZh: string
+  groupEn: string
+  labelZh: string
+  labelEn: string
   path: string
   superOnly?: boolean
   icon: ReactNode
@@ -75,35 +90,27 @@ interface PageEntry {
 }
 
 const PAGES: readonly PageEntry[] = [
-  // 1. 目录 (7)
-  { key: 'tenants', groupKey: 'directory', group: '目录', label: '租户管理', path: '/iam/tenants', superOnly: true, icon: <BankOutlined />, element: <TenantsPage /> },
-  { key: 'regions', groupKey: 'directory', group: '目录', label: '监管区划', path: '/iam/regions', icon: <EnvironmentOutlined />, element: <RegionsPage /> },
-  { key: 'organizations', groupKey: 'directory', group: '目录', label: '组织管理', path: '/iam/organizations', icon: <ApartmentOutlined />, element: <OrganizationsPage /> },
-  { key: 'departments', groupKey: 'directory', group: '目录', label: '部门管理', path: '/iam/departments', icon: <ClusterOutlined />, element: <DepartmentsPage /> },
-  { key: 'positions', groupKey: 'directory', group: '目录', label: '岗位管理', path: '/iam/positions', icon: <SolutionOutlined />, element: <PositionsPage /> },
-  { key: 'staffs', groupKey: 'directory', group: '目录', label: '职员管理', path: '/iam/staffs', icon: <IdcardOutlined />, element: <StaffsPage /> },
-  { key: 'users', groupKey: 'directory', group: '目录', label: '用户管理', path: '/iam/users', icon: <UserOutlined />, element: <UsersPage /> },
-  // 2. 授权 (2)
-  { key: 'roles', groupKey: 'authorization', group: '授权', label: '角色与权限', path: '/iam/roles', icon: <SafetyCertificateOutlined />, element: <RolesAndGrantsPage /> },
-  { key: 'catalog', groupKey: 'authorization', group: '授权', label: '资源目录', path: '/iam/catalog/apps', superOnly: true, icon: <AppstoreOutlined />, element: <UnifiedResourceCatalogPage /> },
-  // 3. 身份与安全 (4)
-  { key: 'oauth-clients', groupKey: 'security', group: '身份与安全', label: 'OAuth 客户端', path: '/iam/oauth/clients', icon: <KeyOutlined />, element: <OAuthClientsPage /> },
-  { key: 'oauth-servers', groupKey: 'security', group: '身份与安全', label: '资源服务器', path: '/iam/oauth/resource-servers', superOnly: true, icon: <SecurityScanOutlined />, element: <ResourceServerPageWrapper /> },
-  { key: 'sessions', groupKey: 'security', group: '身份与安全', label: '登录设备与会话', path: '/iam/security/sessions', icon: <LaptopOutlined />, element: <SessionsPage /> },
-  { key: 'keys', groupKey: 'security', group: '身份与安全', label: '签名密钥', path: '/iam/security/keys', superOnly: true, icon: <KeyOutlined />, element: <SigningKeysPage /> },
-  // 4. 日志 (1)
-  { key: 'oplogs', groupKey: 'audit', group: '日志', label: '操作日志', path: '/iam/operation-logs', icon: <AuditOutlined />, element: <OperationLogsPage /> },
+  { key: 'tenants', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '租户管理', labelEn: 'Tenants', path: '/iam/tenants', superOnly: true, icon: <BankOutlined />, element: <TenantsPage /> },
+  { key: 'regions', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '监管区划', labelEn: 'Regions', path: '/iam/regions', icon: <EnvironmentOutlined />, element: <RegionsPage /> },
+  { key: 'organizations', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '组织管理', labelEn: 'Organizations', path: '/iam/organizations', icon: <ApartmentOutlined />, element: <OrganizationsPage /> },
+  { key: 'departments', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '部门管理', labelEn: 'Departments', path: '/iam/departments', icon: <ClusterOutlined />, element: <DepartmentsPage /> },
+  { key: 'positions', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '岗位管理', labelEn: 'Positions', path: '/iam/positions', icon: <SolutionOutlined />, element: <PositionsPage /> },
+  { key: 'staffs', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '职员管理', labelEn: 'Staff', path: '/iam/staffs', icon: <IdcardOutlined />, element: <StaffsPage /> },
+  { key: 'users', groupKey: 'directory', groupZh: '目录', groupEn: 'Directory', labelZh: '用户管理', labelEn: 'Users', path: '/iam/users', icon: <UserOutlined />, element: <UsersPage /> },
+  { key: 'roles', groupKey: 'authorization', groupZh: '授权', groupEn: 'Authorization', labelZh: '角色与权限', labelEn: 'Roles & Grants', path: '/iam/roles', icon: <SafetyCertificateOutlined />, element: <RolesAndGrantsPage /> },
+  { key: 'catalog', groupKey: 'authorization', groupZh: '授权', groupEn: 'Authorization', labelZh: '资源目录', labelEn: 'Resource Catalog', path: '/iam/catalog/apps', superOnly: true, icon: <AppstoreOutlined />, element: <UnifiedResourceCatalogPage /> },
+  { key: 'oauth-clients', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: 'OAuth 客户端', labelEn: 'OAuth Clients', path: '/iam/oauth/clients', icon: <KeyOutlined />, element: <OAuthClientsPage /> },
+  { key: 'oauth-servers', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '资源服务器', labelEn: 'Resource Servers', path: '/iam/oauth/resource-servers', superOnly: true, icon: <SecurityScanOutlined />, element: <ResourceServersPage /> },
+  { key: 'sessions', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '登录设备与会话', labelEn: 'Sessions', path: '/iam/security/sessions', icon: <LaptopOutlined />, element: <SessionsPage /> },
+  { key: 'keys', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '签名密钥', labelEn: 'Signing Keys', path: '/iam/security/keys', superOnly: true, icon: <KeyOutlined />, element: <SigningKeysPage /> },
+  { key: 'oplogs', groupKey: 'audit', groupZh: '日志', groupEn: 'Logs', labelZh: '操作日志', labelEn: 'Operation Logs', path: '/iam/operation-logs', icon: <AuditOutlined />, element: <OperationLogsPage /> },
 ]
 
-function ResourceServerPageWrapper() {
-  return <ResourceServersPage />
-}
-
-const GROUP_META: readonly { key: PageEntry['group']; label: string; icon: ReactNode }[] = [
-  { key: '目录', label: '目录', icon: <TeamOutlined /> },
-  { key: '授权', label: '授权', icon: <SafetyCertificateOutlined /> },
-  { key: '身份与安全', label: '身份与安全', icon: <SecurityScanOutlined /> },
-  { key: '日志', label: '日志', icon: <AuditOutlined /> },
+const GROUP_META: readonly { key: string; labelZh: string; labelEn: string; icon: ReactNode }[] = [
+  { key: 'directory', labelZh: '目录', labelEn: 'Directory', icon: <TeamOutlined /> },
+  { key: 'authorization', labelZh: '授权', labelEn: 'Authorization', icon: <SafetyCertificateOutlined /> },
+  { key: 'security', labelZh: '身份与安全', labelEn: 'Identity & Security', icon: <SecurityScanOutlined /> },
+  { key: 'audit', labelZh: '日志', labelEn: 'Logs', icon: <AuditOutlined /> },
 ]
 
 interface WujieProps {
@@ -117,11 +124,14 @@ function getWujieProps(): WujieProps | undefined {
 
 function TianquanEmbeddedShell({
   workbenchHost,
+  locale,
 }: {
   workbenchHost: WorkbenchHost
+  locale: 'zh-CN' | 'en-US'
 }) {
   const { me, loading } = useTianquanAuth()
   const navigate = useNavigate()
+  const isEn = locale === 'en-US'
 
   const visiblePages = useMemo(() => {
     if (!me) return []
@@ -140,13 +150,13 @@ function TianquanEmbeddedShell({
     return visiblePages.map((p) => ({
       pageId: p.key,
       pattern: p.path,
-      label: p.label,
+      label: isEn ? p.labelEn : p.labelZh,
       groupKey: p.groupKey,
-      groupLabel: p.group,
+      groupLabel: isEn ? p.groupEn : p.groupZh,
       identityParams: [],
       queryKeys: [],
     }))
-  }, [catalogStatus, visiblePages])
+  }, [catalogStatus, visiblePages, isEn])
 
   const defaultPath = visiblePages[0]?.path || '/iam/regions'
 
@@ -174,16 +184,16 @@ function TianquanEmbeddedShell({
       {loading ? (
         <div className="tq-center-loading" style={{ minHeight: 320 }}>
           <Spin size="large" />
-          <Typography.Text type="secondary">正在加载天权菜单与权限配置…</Typography.Text>
+          <Typography.Text type="secondary">{isEn ? 'Loading…' : '正在加载…'}</Typography.Text>
         </div>
       ) : !me ? (
         <div className="tq-center-loading" style={{ minHeight: 320 }}>
-          <Typography.Text type="secondary">请先在星垣门户完成统一身份登录</Typography.Text>
+          <Typography.Text type="secondary">{isEn ? 'Please sign in via Portal' : '请先在门户登录'}</Typography.Text>
         </div>
       ) : (
         <EnterpriseLayout
           config={{
-            platformName: '天权 · 身份与权限治理',
+            platformName: isEn ? 'Tianquan IAM' : '天权 · 身份与权限治理',
             layoutMode: 'content',
             hideHeader: true,
             hideFooter: true,
@@ -208,8 +218,9 @@ function TianquanStandaloneShell({
   locale: 'zh-CN' | 'en-US'
   onLocaleChange: (next: 'zh-CN' | 'en-US') => void
 }) {
-  const { me, loading, activeTenantCode, switchTenant, logout } = useTianquanAuth()
+  const { me, loading, logout } = useTianquanAuth()
   const navigate = useNavigate()
+  const isEn = locale === 'en-US'
 
   const visiblePages = useMemo(() => {
     if (!me) return []
@@ -224,24 +235,24 @@ function TianquanStandaloneShell({
   const navigation = useMemo<EnterpriseNavigationItem[]>(() => {
     return GROUP_META.map((g) => ({
       key: `group-${g.key}`,
-      label: g.label,
+      label: isEn ? g.labelEn : g.labelZh,
       icon: g.icon,
       children: visiblePages
-        .filter((p) => p.group === g.key)
+        .filter((p) => p.groupKey === g.key)
         .map((p) => ({
           key: p.key,
-          label: p.label,
+          label: isEn ? p.labelEn : p.labelZh,
           path: p.path,
           icon: p.icon,
         })),
     })).filter((g) => g.children.length > 0)
-  }, [visiblePages])
+  }, [visiblePages, isEn])
 
   if (loading) {
     return (
       <div className="tq-center-loading">
         <Spin size="large" />
-        <Typography.Text type="secondary">正在加载天权身份与权限配置…</Typography.Text>
+        <Typography.Text type="secondary">{isEn ? 'Loading…' : '正在加载…'}</Typography.Text>
       </div>
     )
   }
@@ -252,19 +263,14 @@ function TianquanStandaloneShell({
 
   const defaultPath = visiblePages[0]?.path || '/iam/regions'
 
-  const handleTenantSwitch = async (code: string) => {
-    await switchTenant(code)
-    queryClient.clear()
-  }
-
   return (
     <EnterpriseLayout
       config={{
-        platformName: '天权 · 身份与权限治理',
+        platformName: isEn ? 'Tianquan IAM' : '天权 · 身份与权限治理',
         logo: (
           <img
             src={`${import.meta.env.BASE_URL}favicon.png`}
-            alt="天权"
+            alt="Tianquan"
             width={28}
             height={28}
             style={{ display: 'block', objectFit: 'contain' }}
@@ -276,42 +282,25 @@ function TianquanStandaloneShell({
           if (item.path) navigate(item.path)
         },
         actions: (
-          <Space size={10}>
-            {me.superAdmin ? (
-              <Select
-                size="small"
-                value={activeTenantCode}
-                style={{ width: 170 }}
-                onChange={(val) => void handleTenantSwitch(val)}
-                options={[
-                  { value: 'control', label: '租户: control' },
-                  { value: 'test1', label: '租户: test1' },
-                  { value: 'test2', label: '租户: test2' },
-                ]}
-              />
-            ) : (
-              <Tag color="blue" style={{ margin: 0 }}>
-                租户: {me.tenantCode}
-              </Tag>
-            )}
+          <Space size={8}>
             <Button
               size="small"
               type="text"
               icon={<GlobalOutlined />}
-              onClick={() => onLocaleChange(locale === 'zh-CN' ? 'en-US' : 'zh-CN')}
+              onClick={() => onLocaleChange(isEn ? 'zh-CN' : 'en-US')}
             >
-              {locale === 'zh-CN' ? 'EN' : '中文'}
+              {isEn ? '中文' : 'EN'}
             </Button>
           </Space>
         ),
         user: {
           name: me.realName || me.username,
-          description: `${me.tenantCode} · ${(me.roleNames || []).join(' / ') || (me.superAdmin ? '系统超级管理员' : '普通成员')}`,
+          description: (me.roleNames || []).join(' / ') || (me.superAdmin ? (isEn ? 'Super Admin' : '系统超级管理员') : ''),
           menu: [
             {
               key: 'logout',
               icon: <LogoutOutlined />,
-              label: '退出当前端会话',
+              label: isEn ? 'Sign Out' : '退出登录',
               onClick: () => {
                 void logout().then(() => {
                   queryClient.clear()
@@ -338,11 +327,58 @@ function TianquanStandaloneShell({
 }
 
 export function App() {
-  const [locale, setLocale] = useState<'zh-CN' | 'en-US'>('zh-CN')
+  const [locale, setLocaleState] = useState<'zh-CN' | 'en-US'>(() => readStoredLocale())
   const rawBase = import.meta.env.BASE_URL || '/'
   const basename = rawBase === '/' ? '/' : rawBase.replace(/\/$/, '')
   const wujieProps = getWujieProps()
   const workbenchHost = wujieProps?.workbenchHost
+
+  const handleLocaleChange = useCallback((next: 'zh-CN' | 'en-US') => {
+    setLocaleState(next)
+    try {
+      localStorage.setItem(LOCALE_STORAGE_KEY, next)
+      document.documentElement.lang = next
+      window.dispatchEvent(new CustomEvent('stellar:locale-change', { detail: next }))
+    } catch {
+      // ignore
+    }
+  }, [])
+
+  useEffect(() => {
+    const syncFromExternal = (raw?: string) => {
+      const next: 'zh-CN' | 'en-US' = (raw ?? readStoredLocale()).toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN'
+      setLocaleState(next)
+    }
+    const onCustom = (evt: Event) => {
+      const detail = (evt as CustomEvent<string>).detail
+      syncFromExternal(typeof detail === 'string' ? detail : undefined)
+    }
+    const onStorage = (evt: StorageEvent) => {
+      if (evt.key === LOCALE_STORAGE_KEY) {
+        syncFromExternal(evt.newValue ?? undefined)
+      }
+    }
+    window.addEventListener('stellar:locale-change', onCustom)
+    window.addEventListener('storage', onStorage)
+    let parentWin: Window | null = null
+    try {
+      if (window.parent && window.parent !== window) {
+        parentWin = window.parent
+        parentWin.addEventListener('stellar:locale-change', onCustom)
+      }
+    } catch {
+      parentWin = null
+    }
+    return () => {
+      window.removeEventListener('stellar:locale-change', onCustom)
+      window.removeEventListener('storage', onStorage)
+      try {
+        parentWin?.removeEventListener('stellar:locale-change', onCustom)
+      } catch {
+        // ignore
+      }
+    }
+  }, [])
 
   return (
     <AppErrorBoundary>
@@ -352,11 +388,11 @@ export function App() {
             <TianquanAuthProvider>
               {workbenchHost ? (
                 <MemoryRouter initialEntries={['/iam/tenants']}>
-                  <TianquanEmbeddedShell workbenchHost={workbenchHost} />
+                  <TianquanEmbeddedShell workbenchHost={workbenchHost} locale={locale} />
                 </MemoryRouter>
               ) : (
                 <BrowserRouter basename={basename}>
-                  <TianquanStandaloneShell locale={locale} onLocaleChange={setLocale} />
+                  <TianquanStandaloneShell locale={locale} onLocaleChange={handleLocaleChange} />
                 </BrowserRouter>
               )}
             </TianquanAuthProvider>

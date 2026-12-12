@@ -74,13 +74,11 @@ export interface LoginPayload {
 export interface TianquanAuthContextValue {
   token: string | null
   me: MePermissions | null
-  activeTenantCode: string
   loading: boolean
   api: FeatureApiClient
   resolveTenantByHost: (host?: string) => Promise<ResolvedTenantInfo>
   login: (payload: LoginPayload) => Promise<MePermissions>
   logout: () => Promise<void>
-  switchTenant: (tenantCode: string) => Promise<void>
   refreshMe: () => Promise<MePermissions | null>
 }
 
@@ -118,9 +116,6 @@ const TianquanAuthContext = createContext<TianquanAuthContextValue | null>(null)
 
 export function TianquanAuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_STORAGE_KEY))
-  const [activeTenantCode, setActiveTenantCode] = useState<string>(
-    () => localStorage.getItem(TENANT_STORAGE_KEY) || 'control',
-  )
   const [me, setMe] = useState<MePermissions | null>(null)
   const [loading, setLoading] = useState<boolean>(() => Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)))
 
@@ -129,7 +124,6 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(TENANT_STORAGE_KEY)
     setToken(null)
     setMe(null)
-    setActiveTenantCode('control')
   }, [])
 
   const rawRequest = useCallback(
@@ -137,18 +131,13 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
       path: string,
       options: FeatureRequestOptions | undefined,
       overrideToken?: string | null,
-      overrideTenant?: string,
     ): Promise<T> => {
       const effToken = overrideToken !== undefined ? overrideToken : token
-      const effTenant = overrideTenant !== undefined ? overrideTenant : activeTenantCode
       const headers: Record<string, string> = {
         Accept: 'application/json',
       }
       if (effToken) {
         headers.Authorization = `Bearer ${effToken}`
-      }
-      if (effTenant) {
-        headers['X-Tenant-Code'] = effTenant
       }
       if (options?.body !== undefined) {
         headers['Content-Type'] = 'application/json'
@@ -181,7 +170,7 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
 
       return parsed ? parsed.data : (undefined as T)
     },
-    [token, activeTenantCode, clearSession],
+    [token, clearSession],
   )
 
   const uploadFile = useCallback(
@@ -191,7 +180,6 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
       formData.append('category', category)
       const headers: Record<string, string> = { Accept: 'application/json' }
       if (token) headers.Authorization = `Bearer ${token}`
-      if (activeTenantCode) headers['X-Tenant-Code'] = activeTenantCode
       const resp = await fetch(buildUrl('/api/v1/tianquan/files/upload'), {
         method: 'POST',
         headers,
@@ -203,7 +191,7 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
       }
       return parsed.data
     },
-    [token, activeTenantCode],
+    [token],
   )
 
   const openFile = useCallback(
@@ -213,7 +201,6 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
         : buildUrl('/api/v1/tianquan/files/download', { key: objectKeyOrUrl })
       const headers: Record<string, string> = {}
       if (token) headers.Authorization = `Bearer ${token}`
-      if (activeTenantCode) headers['X-Tenant-Code'] = activeTenantCode
       const resp = await fetch(targetUrl, { headers })
       if (!resp.ok) throw new Error(`附件下载失败 (${resp.status})`)
       const blob = await resp.blob()
@@ -227,7 +214,7 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
       document.body.removeChild(a)
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000)
     },
-    [token, activeTenantCode],
+    [token],
   )
 
   const api = useMemo<FeatureApiClient>(
@@ -240,7 +227,7 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
   )
 
   const refreshMe = useCallback(
-    async (overrideToken?: string | null, overrideTenant?: string): Promise<MePermissions | null> => {
+    async (overrideToken?: string | null): Promise<MePermissions | null> => {
       const effToken = overrideToken !== undefined ? overrideToken : token
       if (!effToken) {
         setMe(null)
@@ -253,11 +240,9 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
           '/api/v1/tianquan/me/permissions',
           { method: 'GET' },
           effToken,
-          overrideTenant,
         )
         setMe(view)
         if (view.tenantCode) {
-          setActiveTenantCode(view.tenantCode)
           localStorage.setItem(TENANT_STORAGE_KEY, view.tenantCode)
         }
         return view
@@ -280,12 +265,10 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
           '/api/v1/tianquan/me/permissions',
           { method: 'GET' },
           token,
-          activeTenantCode,
         )
         if (!active) return
         setMe(view)
         if (view.tenantCode) {
-          setActiveTenantCode(view.tenantCode)
           localStorage.setItem(TENANT_STORAGE_KEY, view.tenantCode)
         }
       } catch {
@@ -308,7 +291,6 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
         '/api/v1/tianquan/auth/resolve-tenant',
         { method: 'GET', query: targetHost ? { host: targetHost } : undefined },
         null,
-        '',
       )
     },
     [rawRequest],
@@ -334,12 +316,10 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
           },
         },
         null,
-        effTenant ?? '',
       )
       localStorage.setItem(TOKEN_STORAGE_KEY, res.accessToken)
       localStorage.setItem(TENANT_STORAGE_KEY, res.tenantCode)
       setToken(res.accessToken)
-      setActiveTenantCode(res.tenantCode)
       setMe(res.me)
       setLoading(false)
       return res.me
@@ -350,38 +330,27 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try {
       if (token) {
-        await rawRequest('/api/v1/tianquan/auth/logout', { method: 'POST' }, token, activeTenantCode)
+        await rawRequest('/api/v1/tianquan/auth/logout', { method: 'POST' }, token)
       }
     } catch {
       // ignore network error on logout
     } finally {
       clearSession()
     }
-  }, [token, activeTenantCode, rawRequest, clearSession])
-
-  const switchTenant = useCallback(
-    async (tenantCode: string) => {
-      setActiveTenantCode(tenantCode)
-      localStorage.setItem(TENANT_STORAGE_KEY, tenantCode)
-      await refreshMe(token, tenantCode)
-    },
-    [token, refreshMe],
-  )
+  }, [token, rawRequest, clearSession])
 
   const value = useMemo<TianquanAuthContextValue>(
     () => ({
       token,
       me,
-      activeTenantCode,
       loading,
       api,
       resolveTenantByHost,
       login,
       logout,
-      switchTenant,
-      refreshMe: () => refreshMe(token, activeTenantCode),
+      refreshMe: () => refreshMe(token),
     }),
-    [token, me, activeTenantCode, loading, api, resolveTenantByHost, login, logout, switchTenant, refreshMe],
+    [token, me, loading, api, resolveTenantByHost, login, logout, refreshMe],
   )
 
   return <TianquanAuthContext.Provider value={value}>{children}</TianquanAuthContext.Provider>
