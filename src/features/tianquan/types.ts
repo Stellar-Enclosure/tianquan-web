@@ -181,6 +181,59 @@ export interface RegionItem {
   status: string
 }
 
+export interface ModelingCurrencyRef {
+  id: number
+  code: string
+  name: string
+  nameEn?: string
+  symbol?: string
+  decimalPlaces?: number
+  status?: string
+}
+
+export interface ModelingFunctionTypeRef {
+  id: number
+  countryCode: string
+  code: string
+  name: string
+  description?: string
+  status?: string
+}
+
+export interface ModelingAdminRegionRef {
+  id: number
+  countryCode: string
+  parentId: number | null
+  parentCode?: string
+  code: string
+  name: string
+  nameEn?: string
+  levelNo: number
+  status?: string
+}
+
+export interface ModelingTaxIdTypeRef {
+  id: number
+  countryCode: string
+  code: string
+  name: string
+  idCategory?: string
+  sampleValue?: string
+  status?: string
+}
+
+export interface ModelingIndustryRef {
+  id: number
+  countryCode: string
+  standardName?: string
+  parentId: number | null
+  code: string
+  name: string
+  nameEn?: string
+  levelNo?: number
+  status?: string
+}
+
 export interface OrgItem {
   id: number
   parentId: number | null
@@ -188,11 +241,40 @@ export interface OrgItem {
   regionName?: string
   code: string
   name: string
-  legalRep: string
-  creditCode: string
+  shortName?: string
+  orgForm?: string
+  description?: string
+  isAccountingOrg?: boolean
+  accountingOrgType?: string
+  countryCode?: string
+  currencyCode?: string
+  functionTypeCodes?: string[]
+  adminRegionId?: number | null
+  adminRegionPath?: number[]
   contactName: string
   contactPhone: string
   address: string
+  postalCode?: string
+  fax?: string
+  email?: string
+  idTypeCode?: string
+  registrationNo?: string
+  creditCode: string
+  branchCode?: string
+  dunsCode?: string
+  companyName?: string
+  companyType?: string
+  legalRep: string
+  registeredAddress?: string
+  establishedDate?: string
+  businessTermEnd?: string
+  industryCode?: string
+  businessScope?: string
+  taxpayerId?: string
+  companyPhone?: string
+  bankName?: string
+  bankAccount?: string
+  taxpayerType?: string
   status: string
 }
 

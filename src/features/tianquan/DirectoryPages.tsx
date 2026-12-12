@@ -17,15 +17,20 @@ import {
   Alert,
   Button,
   Card,
+  Cascader,
   Checkbox,
+  Collapse,
   DatePicker,
+  Descriptions,
   Divider,
+  Drawer,
   Flex,
   Form,
   Input,
   Menu,
   Modal,
   Popconfirm,
+  Radio,
   Select,
   Space,
   Splitter,
@@ -50,6 +55,11 @@ import type {
   AppValidityStatus,
   CatalogApp,
   DeptItem,
+  ModelingAdminRegionRef,
+  ModelingCurrencyRef,
+  ModelingFunctionTypeRef,
+  ModelingIndustryRef,
+  ModelingTaxIdTypeRef,
   OrgItem,
   PositionItem,
   RegionItem,
@@ -1650,8 +1660,83 @@ export function RegionsPage() {
 }
 
 // ============================================================================
-// 3. 组织管理 (/iam/organizations)
+// 3. 组织管理 (/iam/organizations) — 6 大企业建模分组 + 对接天枢企业建模基础资料
 // ============================================================================
+const ORG_FORM_OPTIONS = [
+  { value: 'COMPANY', label: '公司' },
+  { value: 'BRANCH', label: '分公司' },
+  { value: 'DIVISION', label: '事业部' },
+  { value: 'FACTORY', label: '工厂' },
+  { value: 'STORE', label: '门店' },
+  { value: 'OFFICE', label: '办事处' },
+  { value: 'DEPT', label: '部门' },
+  { value: 'TEAM', label: '团队' },
+] as const
+
+const TAXPAYER_TYPE_OPTIONS = [
+  { value: 'GENERAL', label: '一般纳税人' },
+  { value: 'SMALL_SCALE', label: '小规模纳税人' },
+  { value: 'OVERSEAS', label: '境外纳税主体' },
+  { value: 'TAX_EXEMPT', label: '免税 / 非盈利主体' },
+] as const
+
+interface AdminRegionCascaderNode {
+  value: number
+  label: string
+  children?: AdminRegionCascaderNode[]
+}
+
+async function fetchTianshuModeling<T>(
+  path: string,
+  query?: Record<string, string | number | boolean | undefined>,
+): Promise<T[]> {
+  try {
+    const params = new URLSearchParams()
+    if (query) {
+      for (const [k, v] of Object.entries(query)) {
+        if (v !== undefined && v !== '') params.set(k, String(v))
+      }
+    }
+    const qs = params.toString()
+    const url = `/tianshu/api/v1/tianshu/modeling${path}${qs ? `?${qs}` : ''}`
+    const token = localStorage.getItem('stellar.tianquan.access_token')
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    if (token) headers.Authorization = `Bearer ${token}`
+    const resp = await fetch(url, { headers })
+    if (!resp.ok) return []
+    const env = (await resp.json()) as { success?: boolean; data?: T[] }
+    return env.success && Array.isArray(env.data) ? env.data : []
+  } catch {
+    return []
+  }
+}
+
+function buildAdminRegionCascader(
+  regions: readonly ModelingAdminRegionRef[],
+  countryCode?: string,
+): AdminRegionCascaderNode[] {
+  const filtered = countryCode
+    ? regions.filter((r) => r.countryCode.toUpperCase() === countryCode.toUpperCase())
+    : regions
+  const byParent = new Map<number | null, ModelingAdminRegionRef[]>()
+  for (const r of filtered) {
+    const key = r.parentId ?? null
+    const list = byParent.get(key) ?? []
+    list.push(r)
+    byParent.set(key, list)
+  }
+  const toNodes = (parentId: number | null): AdminRegionCascaderNode[] =>
+    (byParent.get(parentId) ?? []).map((item) => {
+      const children = toNodes(item.id)
+      return {
+        value: item.id,
+        label: item.name,
+        ...(children.length > 0 ? { children } : {}),
+      }
+    })
+  return toNodes(null)
+}
+
 export function OrganizationsPage() {
   const api = useFeatureApi()
   const qc = useQueryClient()
@@ -1662,9 +1747,13 @@ export function OrganizationsPage() {
     status: '',
   })
   const { pageNo, pageSize, onPageChange, resetPage } = usePageState(10)
-  const [modalOpen, setModalOpen] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [editing, setEditing] = useState<OrgItem | null>(null)
+  const [detailOrg, setDetailOrg] = useState<OrgItem | null>(null)
   const [form] = Form.useForm()
+
+  const watchedAccounting = Form.useWatch('isAccountingOrg', form) as boolean | undefined
+  const watchedCountry = (Form.useWatch('countryCode', form) as string | undefined) || 'CN'
 
   const orgsQ = useQuery({
     queryKey: ['tq', 'orgs-page', filters, pageNo, pageSize],
@@ -1675,7 +1764,7 @@ export function OrganizationsPage() {
   })
   const allOrgsQ = useQuery({
     queryKey: ['tq', 'orgs-all'],
-    enabled: modalOpen,
+    enabled: drawerOpen,
     queryFn: () => api.request<OrgItem[]>('/api/v1/tianquan/organizations'),
   })
   const regionsQ = useQuery({
@@ -1683,14 +1772,54 @@ export function OrganizationsPage() {
     queryFn: () => api.request<RegionItem[]>('/api/v1/tianquan/regions'),
   })
 
+  // Master data owned by Tianshu (企业建模基础资料)
+  const currenciesQ = useQuery({
+    queryKey: ['ts-ref', 'currencies'],
+    staleTime: 60_000,
+    queryFn: () => fetchTianshuModeling<ModelingCurrencyRef>('/currencies', { status: 'ACTIVE' }),
+  })
+  const functionTypesQ = useQuery({
+    queryKey: ['ts-ref', 'function-types'],
+    staleTime: 60_000,
+    queryFn: () => fetchTianshuModeling<ModelingFunctionTypeRef>('/function-types', { status: 'ACTIVE' }),
+  })
+  const adminRegionsQ = useQuery({
+    queryKey: ['ts-ref', 'admin-regions'],
+    staleTime: 60_000,
+    queryFn: () => fetchTianshuModeling<ModelingAdminRegionRef>('/admin-regions', { status: 'ACTIVE' }),
+  })
+  const taxIdTypesQ = useQuery({
+    queryKey: ['ts-ref', 'tax-id-types'],
+    staleTime: 60_000,
+    queryFn: () => fetchTianshuModeling<ModelingTaxIdTypeRef>('/tax-id-types', { status: 'ACTIVE' }),
+  })
+  const industriesQ = useQuery({
+    queryKey: ['ts-ref', 'industries'],
+    staleTime: 60_000,
+    queryFn: () => fetchTianshuModeling<ModelingIndustryRef>('/industries', { status: 'ACTIVE' }),
+  })
+
   const saveMut = useMutation({
-    mutationFn: (v: Record<string, unknown>) =>
-      editing
-        ? api.request(`/api/v1/tianquan/organizations/${editing.id}`, { method: 'PUT', body: v })
-        : api.request('/api/v1/tianquan/organizations', { method: 'POST', body: v }),
+    mutationFn: (raw: Record<string, unknown>) => {
+      const payload: Record<string, unknown> = {
+        ...raw,
+        establishedDate: raw.establishedDate && dayjs.isDayjs(raw.establishedDate)
+          ? (raw.establishedDate as Dayjs).format('YYYY-MM-DD')
+          : (raw.establishedDate ?? ''),
+        businessTermEnd: raw.businessTermEnd && dayjs.isDayjs(raw.businessTermEnd)
+          ? (raw.businessTermEnd as Dayjs).format('YYYY-MM-DD')
+          : (raw.businessTermEnd ?? ''),
+        adminRegionId: Array.isArray(raw.adminRegionPath) && raw.adminRegionPath.length > 0
+          ? raw.adminRegionPath[raw.adminRegionPath.length - 1]
+          : null,
+      }
+      return editing
+        ? api.request(`/api/v1/tianquan/organizations/${editing.id}`, { method: 'PUT', body: payload })
+        : api.request('/api/v1/tianquan/organizations', { method: 'POST', body: payload })
+    },
     onSuccess: () => {
       msg.success(editing ? '组织已更新' : '组织已创建')
-      setModalOpen(false)
+      setDrawerOpen(false)
       void qc.invalidateQueries({ queryKey: ['tq', 'orgs-page'] })
       void qc.invalidateQueries({ queryKey: ['tq', 'orgs-all'] })
     },
@@ -1708,6 +1837,82 @@ export function OrganizationsPage() {
 
   const allOrgs = allOrgsQ.data ?? []
   const regions = useMemo(() => regionsQ.data ?? [], [regionsQ.data])
+  const currencies = useMemo(() => currenciesQ.data ?? [], [currenciesQ.data])
+  const functionTypes = useMemo(() => functionTypesQ.data ?? [], [functionTypesQ.data])
+  const adminRegions = useMemo(() => adminRegionsQ.data ?? [], [adminRegionsQ.data])
+  const taxIdTypes = useMemo(() => taxIdTypesQ.data ?? [], [taxIdTypesQ.data])
+  const industries = useMemo(() => industriesQ.data ?? [], [industriesQ.data])
+
+  const countries = useMemo(() => adminRegions.filter((r) => r.levelNo === 0), [adminRegions])
+  const countryNameMap = useMemo(() => new Map(countries.map((c) => [c.code.toUpperCase(), c.name])), [countries])
+  const currencyNameMap = useMemo(() => new Map(currencies.map((c) => [c.code.toUpperCase(), c.name])), [currencies])
+  const funcNameMap = useMemo(() => new Map(functionTypes.map((f) => [f.code.toUpperCase(), f.name])), [functionTypes])
+  const taxIdNameMap = useMemo(() => new Map(taxIdTypes.map((x) => [x.code.toUpperCase(), x.name])), [taxIdTypes])
+  const industryNameMap = useMemo(() => new Map(industries.map((i) => [i.code.toUpperCase(), i.name])), [industries])
+  const adminRegionNameMap = useMemo(() => new Map(adminRegions.map((a) => [a.id, a.name])), [adminRegions])
+
+  const filteredFunctionTypes = useMemo(
+    () =>
+      functionTypes.filter(
+        (f) => f.countryCode.toUpperCase() === watchedCountry.toUpperCase() || f.countryCode.toUpperCase() === 'GLOBAL',
+      ),
+    [functionTypes, watchedCountry],
+  )
+  const filteredTaxIdTypes = useMemo(
+    () =>
+      taxIdTypes.filter(
+        (x) => x.countryCode.toUpperCase() === watchedCountry.toUpperCase() || x.countryCode.toUpperCase() === 'GLOBAL',
+      ),
+    [taxIdTypes, watchedCountry],
+  )
+  const filteredIndustries = useMemo(
+    () =>
+      industries.filter(
+        (i) => i.countryCode.toUpperCase() === watchedCountry.toUpperCase() || i.countryCode.toUpperCase() === 'GLOBAL',
+      ),
+    [industries, watchedCountry],
+  )
+  const cascaderOptions = useMemo(
+    () => buildAdminRegionCascader(adminRegions, watchedCountry),
+    [adminRegions, watchedCountry],
+  )
+
+  const openCreateDrawer = () => {
+    setEditing(null)
+    form.resetFields()
+    form.setFieldsValue({
+      orgForm: 'COMPANY',
+      isAccountingOrg: false,
+      accountingOrgType: 'LEGAL_ENTITY',
+      countryCode: 'CN',
+      currencyCode: 'CNY',
+      functionTypeCodes: [],
+      status: 'ACTIVE',
+    })
+    setDrawerOpen(true)
+  }
+
+  const openEditDrawer = (r: OrgItem) => {
+    setEditing(r)
+    form.resetFields()
+    form.setFieldsValue({
+      ...r,
+      orgForm: r.orgForm || 'COMPANY',
+      isAccountingOrg: Boolean(r.isAccountingOrg),
+      accountingOrgType: r.accountingOrgType || 'LEGAL_ENTITY',
+      countryCode: r.countryCode || 'CN',
+      currencyCode: r.currencyCode || 'CNY',
+      functionTypeCodes: r.functionTypeCodes ?? [],
+      adminRegionPath: r.adminRegionPath ?? [],
+      registrationNo: r.registrationNo || r.creditCode || '',
+      establishedDate: r.establishedDate ? dayjs(r.establishedDate) : undefined,
+      businessTermEnd: r.businessTermEnd ? dayjs(r.businessTermEnd) : undefined,
+    })
+    setDrawerOpen(true)
+  }
+
+  const orgFormLabel = (v?: string) => ORG_FORM_OPTIONS.find((x) => x.value === v)?.label ?? v ?? '公司'
+  const taxpayerLabel = (v?: string) => TAXPAYER_TYPE_OPTIONS.find((x) => x.value === v)?.label ?? v ?? '—'
 
   return (
     <div className="tq-page">
@@ -1768,16 +1973,7 @@ export function OrganizationsPage() {
                 重置
               </Button>
             </Space>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => {
-                setEditing(null)
-                form.resetFields()
-                form.setFieldsValue({ status: 'ACTIVE' })
-                setModalOpen(true)
-              }}
-            >
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreateDrawer}>
               新增组织
             </Button>
           </Flex>
@@ -1799,28 +1995,81 @@ export function OrganizationsPage() {
                   </Space>
                 ),
               },
-              { title: '组织编码', dataIndex: 'code', width: 130, code: true },
+              { title: '组织编码', dataIndex: 'code', width: 125, code: true },
+              { title: '简称', dataIndex: 'shortName', width: 110, render: (v?: string) => <WorkspaceEllipsisText value={v || '—'} maxWidth={96} /> },
               {
-                title: '所属区划',
+                title: '形态',
+                dataIndex: 'orgForm',
+                width: 90,
+                render: (v?: string) => <Tag color="geekblue" style={{ margin: 0 }}>{orgFormLabel(v)}</Tag>,
+              },
+              {
+                title: '核算组织',
+                dataIndex: 'isAccountingOrg',
+                width: 110,
+                render: (v: boolean | undefined, r: OrgItem) =>
+                  v ? (
+                    <Tag color="purple" style={{ margin: 0 }}>
+                      {r.accountingOrgType === 'PROFIT_CENTER' ? '利润中心' : '法人'}
+                    </Tag>
+                  ) : (
+                    <Tag style={{ margin: 0 }}>非核算</Tag>
+                  ),
+              },
+              {
+                title: '国家/地区',
+                dataIndex: 'countryCode',
+                width: 110,
+                render: (v?: string) => (v ? countryNameMap.get(v.toUpperCase()) ?? v : '—'),
+              },
+              {
+                title: '本位币种',
+                dataIndex: 'currencyCode',
+                width: 110,
+                render: (v?: string) =>
+                  v ? `${v}${currencyNameMap.get(v.toUpperCase()) ? ` · ${currencyNameMap.get(v.toUpperCase())}` : ''}` : '—',
+              },
+              {
+                title: '职能类型',
+                dataIndex: 'functionTypeCodes',
+                width: 170,
+                render: (codes?: string[]) => (
+                  <WorkspaceOverflowTags
+                    items={(codes ?? []).map((c) => ({
+                      key: c,
+                      label: funcNameMap.get(c.toUpperCase()) ?? c,
+                      color: 'cyan',
+                    }))}
+                    maxVisible={2}
+                  />
+                ),
+              },
+              {
+                title: '所属监管区划',
                 dataIndex: 'regionName',
-                width: 130,
+                width: 125,
                 filterOptions: regions.map((r) => ({ label: r.name, value: r.name })),
                 render: (v: string | undefined) => (v ? <Tag color="blue" style={{ margin: 0 }}>{v}</Tag> : '—'),
               },
-              { title: '法定代表人', dataIndex: 'legalRep', width: 115 },
-              { title: '统一社会信用代码', dataIndex: 'creditCode', width: 190, mono: true },
-              { title: '联系人', dataIndex: 'contactName', width: 110 },
-              { title: '联系电话', dataIndex: 'contactPhone', width: 145, mono: true },
+              { title: '法定代表人', dataIndex: 'legalRep', width: 110 },
               {
-                title: '注册 / 办公地址',
-                dataIndex: 'address',
-                width: 220,
-                render: (v: string) => <WorkspaceEllipsisText value={v} maxWidth={200} />,
+                title: '注册标识号',
+                dataIndex: 'registrationNo',
+                width: 185,
+                mono: true,
+                render: (v: string | undefined, r: OrgItem) => <WorkspaceEllipsisText value={v || r.creditCode || '—'} maxWidth={165} />,
+              },
+              {
+                title: '纳税识别号',
+                dataIndex: 'taxpayerId',
+                width: 180,
+                mono: true,
+                render: (v?: string) => <WorkspaceEllipsisText value={v || '—'} maxWidth={160} />,
               },
               {
                 title: '状态',
                 dataIndex: 'status',
-                width: 100,
+                width: 95,
                 filterOptions: STATUS_FILTER_OPTIONS,
                 render: statusTag,
               },
@@ -1830,15 +2079,10 @@ export function OrganizationsPage() {
                 isAction: true,
                 render: (_, r) => (
                   <>
-                    <Button
-                      type="link"
-                      size="small"
-                      onClick={() => {
-                        setEditing(r)
-                        form.setFieldsValue(r)
-                        setModalOpen(true)
-                      }}
-                    >
+                    <Button type="link" size="small" onClick={() => setDetailOrg(r)}>
+                      详情
+                    </Button>
+                    <Button type="link" size="small" onClick={() => openEditDrawer(r)}>
                       编辑
                     </Button>
                     <Popconfirm title={`确认删除组织「${r.name}」？`} onConfirm={() => delMut.mutate(r.id)}>
@@ -1856,52 +2100,356 @@ export function OrganizationsPage() {
         pageState={buildPageState(orgsQ)}
       />
 
-      <Modal
+      {/* 6 大企业建模分组表单抽屉 */}
+      <Drawer
         title={editing ? `编辑组织 · ${editing.name}` : '新增组织'}
-        open={modalOpen}
-        width={660}
-        onCancel={() => setModalOpen(false)}
-        onOk={() => void form.submit()}
-        confirmLoading={saveMut.isPending}
+        open={drawerOpen}
+        width={980}
+        onClose={() => setDrawerOpen(false)}
+        extra={
+          <Space>
+            <Button onClick={() => setDrawerOpen(false)}>取消</Button>
+            <Button type="primary" loading={saveMut.isPending} onClick={() => void form.submit()}>
+              保存组织
+            </Button>
+          </Space>
+        }
       >
         <Form form={form} layout="vertical" onFinish={(v) => saveMut.mutate(v)}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px' }}>
-            <Form.Item name="name" label="组织名称" rules={[{ required: true }]}>
-              <Input />
-            </Form.Item>
-            <Form.Item name="code" label="组织编码" rules={[{ required: true }]}>
-              <Input />
-            </Form.Item>
-            <Form.Item name="parentId" label="上级组织">
-              <Select
-                allowClear
-                options={allOrgs.filter((x) => x.id !== editing?.id).map((x) => ({ value: x.id, label: x.name }))}
-              />
-            </Form.Item>
-            <Form.Item name="regionId" label="所属监管区划">
-              <Select allowClear options={regions.map((r) => ({ value: r.id, label: `${r.name} (${r.code})` }))} />
-            </Form.Item>
-            <Form.Item name="legalRep" label="法定代表人">
-              <Input />
-            </Form.Item>
-            <Form.Item name="creditCode" label="统一社会信用代码">
-              <Input />
-            </Form.Item>
-            <Form.Item name="contactName" label="联系人">
-              <Input />
-            </Form.Item>
-            <Form.Item name="contactPhone" label="联系电话">
-              <Input />
-            </Form.Item>
-          </div>
-          <Form.Item name="address" label="注册 / 办公地址">
-            <Input />
-          </Form.Item>
-          <Form.Item name="status" label="状态">
-            <Select options={[...STATUS_FILTER_OPTIONS]} />
-          </Form.Item>
+          <Collapse
+            defaultActiveKey={['basic', 'accounting', 'locale', 'functions', 'geo', 'tax']}
+            items={[
+              {
+                key: 'basic',
+                label: <Typography.Text strong>基本信息</Typography.Text>,
+                children: (
+                  <>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0 14px' }}>
+                      <Form.Item name="code" label="编码" rules={[{ required: true, message: '请输入组织编码' }]}>
+                        <Input placeholder="例如 BU-00001" />
+                      </Form.Item>
+                      <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入组织名称' }]}>
+                        <Input placeholder="组织全称" />
+                      </Form.Item>
+                      <Form.Item name="shortName" label="简称">
+                        <Input placeholder="组织简称" />
+                      </Form.Item>
+                      <Form.Item name="orgForm" label="形态" rules={[{ required: true }]}>
+                        <Select options={[...ORG_FORM_OPTIONS]} />
+                      </Form.Item>
+                      <Form.Item name="parentId" label="上级组织">
+                        <Select
+                          allowClear
+                          showSearch
+                          optionFilterProp="label"
+                          options={allOrgs.filter((x) => x.id !== editing?.id).map((x) => ({ value: x.id, label: `${x.name} (${x.code})` }))}
+                        />
+                      </Form.Item>
+                      <Form.Item name="regionId" label="所属监管区划">
+                        <Select allowClear options={regions.map((r) => ({ value: r.id, label: `${r.name} (${r.code})` }))} />
+                      </Form.Item>
+                      <Form.Item name="status" label="状态">
+                        <Select options={[...STATUS_FILTER_OPTIONS]} />
+                      </Form.Item>
+                      <Form.Item name="description" label="描述">
+                        <Input placeholder="组织业务定位说明" />
+                      </Form.Item>
+                    </div>
+                  </>
+                ),
+              },
+              {
+                key: 'accounting',
+                label: <Typography.Text strong>核算组织信息</Typography.Text>,
+                children: (
+                  <Space direction="vertical" style={{ width: '100%' }} size={12}>
+                    <Alert
+                      type="info"
+                      showIcon
+                      title="业务单元为核算组织，则国家/地区和币种为必录且受许可控制，一旦被核算体系引用则不允许修改，如需修改请先从核算体系移除该业务单元。"
+                    />
+                    <Flex align="center" gap={32} wrap>
+                      <Form.Item name="isAccountingOrg" valuePropName="checked" style={{ marginBottom: 0 }}>
+                        <Checkbox>核算组织</Checkbox>
+                      </Form.Item>
+                      <Form.Item name="accountingOrgType" style={{ marginBottom: 0 }}>
+                        <Radio.Group disabled={!watchedAccounting}>
+                          <Radio value="LEGAL_ENTITY">法人</Radio>
+                          <Radio value="PROFIT_CENTER">利润中心</Radio>
+                        </Radio.Group>
+                      </Form.Item>
+                    </Flex>
+                  </Space>
+                ),
+              },
+              {
+                key: 'locale',
+                label: <Typography.Text strong>国家/地区和币别信息</Typography.Text>,
+                children: (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' }}>
+                    <Form.Item
+                      name="countryCode"
+                      label="国家/地区"
+                      rules={watchedAccounting ? [{ required: true, message: '核算组织必选国家/地区' }] : []}
+                    >
+                      <Select
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder="从天枢行政区划选择国家/地区"
+                        options={countries.map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))}
+                        onChange={() => {
+                          form.setFieldValue('adminRegionPath', [])
+                        }}
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      name="currencyCode"
+                      label="币种"
+                      rules={watchedAccounting ? [{ required: true, message: '核算组织必选币种' }] : []}
+                    >
+                      <Select
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder="从天枢币种主数据选择本位币"
+                        options={currencies.map((c) => ({
+                          value: c.code,
+                          label: `${c.code} · ${c.name}${c.symbol ? ` (${c.symbol})` : ''}`,
+                        }))}
+                      />
+                    </Form.Item>
+                  </div>
+                ),
+              },
+              {
+                key: 'functions',
+                label: <Typography.Text strong>职能类型</Typography.Text>,
+                children: (
+                  <Form.Item name="functionTypeCodes" style={{ marginBottom: 0 }}>
+                    <Checkbox.Group style={{ width: '100%' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(110px, 1fr))', gap: '10px 12px' }}>
+                        {filteredFunctionTypes.map((fn) => (
+                          <Tooltip key={fn.code} title={fn.description || fn.code}>
+                            <Checkbox value={fn.code}>{fn.name}</Checkbox>
+                          </Tooltip>
+                        ))}
+                      </div>
+                    </Checkbox.Group>
+                  </Form.Item>
+                ),
+              },
+              {
+                key: 'geo',
+                label: <Typography.Text strong>区域地理基本信息</Typography.Text>,
+                children: (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0 14px' }}>
+                    <Form.Item name="adminRegionPath" label="行政区划" style={{ gridColumn: 'span 2' }}>
+                      <Cascader
+                        options={cascaderOptions}
+                        changeOnSelect
+                        showSearch
+                        placeholder="请选择国家 / 省 / 市 / 区"
+                      />
+                    </Form.Item>
+                    <Form.Item name="contactName" label="联系人">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="contactPhone" label="联系电话">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="address" label="联系地址" style={{ gridColumn: 'span 2' }}>
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="postalCode" label="邮编">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="fax" label="传真">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="email" label="邮箱" style={{ gridColumn: 'span 2' }}>
+                      <Input />
+                    </Form.Item>
+                  </div>
+                ),
+              },
+              {
+                key: 'tax',
+                label: <Typography.Text strong>企业工商税务详情</Typography.Text>,
+                children: (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0 14px' }}>
+                    <Form.Item name="idTypeCode" label="标识类型">
+                      <Select
+                        allowClear
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder="按国家自动筛选"
+                        options={filteredTaxIdTypes.map((x) => ({ value: x.code, label: `${x.name} (${x.countryCode})` }))}
+                      />
+                    </Form.Item>
+                    <Form.Item name="registrationNo" label="注册标识号">
+                      <Input placeholder="统一社会信用代码 / EIN / CRN" />
+                    </Form.Item>
+                    <Form.Item name="branchCode" label="分支机构编码">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="dunsCode" label="邓白氏编码">
+                      <Input placeholder="9 位 D-U-N-S" />
+                    </Form.Item>
+                    <Form.Item name="companyName" label="公司名称">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="companyType" label="公司类型">
+                      <Input placeholder="例如 有限责任公司" />
+                    </Form.Item>
+                    <Form.Item name="legalRep" label="法定代表人">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="registeredAddress" label="住所">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="establishedDate" label="成立日期">
+                      <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
+                    </Form.Item>
+                    <Form.Item name="businessTermEnd" label="营业期限">
+                      <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
+                    </Form.Item>
+                    <Form.Item name="industryCode" label="行业" style={{ gridColumn: 'span 2' }}>
+                      <Select
+                        allowClear
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder="按国家行业标准自动筛选"
+                        options={filteredIndustries.map((i) => ({
+                          value: i.code,
+                          label: `[${i.standardName || i.countryCode}] ${i.code} ${i.name}`,
+                        }))}
+                      />
+                    </Form.Item>
+                    <Form.Item name="businessScope" label="经营范围" style={{ gridColumn: 'span 2' }}>
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="taxpayerId" label="纳税识别号">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="companyPhone" label="电话">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="bankName" label="开户行">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="bankAccount" label="银行账户">
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="taxpayerType" label="纳税人类型" style={{ gridColumn: 'span 2' }}>
+                      <Select allowClear options={[...TAXPAYER_TYPE_OPTIONS]} />
+                    </Form.Item>
+                  </div>
+                ),
+              },
+            ]}
+          />
         </Form>
-      </Modal>
+      </Drawer>
+
+      {/* 只读组织全量详情抽屉 */}
+      <Drawer
+        title={detailOrg ? `组织档案 · ${detailOrg.name}` : '组织档案'}
+        open={Boolean(detailOrg)}
+        width={860}
+        onClose={() => setDetailOrg(null)}
+        extra={
+          detailOrg && (
+            <Button
+              type="primary"
+              onClick={() => {
+                const target = detailOrg
+                setDetailOrg(null)
+                openEditDrawer(target)
+              }}
+            >
+              编辑组织
+            </Button>
+          )
+        }
+      >
+        {detailOrg && (
+          <Space direction="vertical" style={{ width: '100%' }} size={16}>
+            <Descriptions title="基本信息" bordered size="small" column={2}>
+              <Descriptions.Item label="编码">{detailOrg.code}</Descriptions.Item>
+              <Descriptions.Item label="名称">{detailOrg.name}</Descriptions.Item>
+              <Descriptions.Item label="简称">{detailOrg.shortName || '—'}</Descriptions.Item>
+              <Descriptions.Item label="形态">{orgFormLabel(detailOrg.orgForm)}</Descriptions.Item>
+              <Descriptions.Item label="所属监管区划">{detailOrg.regionName || '—'}</Descriptions.Item>
+              <Descriptions.Item label="状态">{statusTag(detailOrg.status)}</Descriptions.Item>
+              <Descriptions.Item label="描述" span={2}>{detailOrg.description || '—'}</Descriptions.Item>
+            </Descriptions>
+
+            <Descriptions title="核算与国家币别 / 职能类型" bordered size="small" column={2}>
+              <Descriptions.Item label="核算组织">
+                {detailOrg.isAccountingOrg
+                  ? detailOrg.accountingOrgType === 'PROFIT_CENTER'
+                    ? '是（利润中心）'
+                    : '是（法人）'
+                  : '否'}
+              </Descriptions.Item>
+              <Descriptions.Item label="国家/地区">
+                {detailOrg.countryCode
+                  ? `${countryNameMap.get(detailOrg.countryCode.toUpperCase()) ?? detailOrg.countryCode} (${detailOrg.countryCode})`
+                  : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="币种">
+                {detailOrg.currencyCode
+                  ? `${detailOrg.currencyCode} · ${currencyNameMap.get(detailOrg.currencyCode.toUpperCase()) ?? ''}`
+                  : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="行政区划">
+                {(detailOrg.adminRegionPath ?? []).length > 0
+                  ? (detailOrg.adminRegionPath ?? []).map((id) => adminRegionNameMap.get(id) ?? String(id)).join(' / ')
+                  : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="职能类型" span={2}>
+                {(detailOrg.functionTypeCodes ?? []).length > 0
+                  ? (detailOrg.functionTypeCodes ?? []).map((code) => (
+                      <Tag key={code} color="cyan">{funcNameMap.get(code.toUpperCase()) ?? code}</Tag>
+                    ))
+                  : '—'}
+              </Descriptions.Item>
+            </Descriptions>
+
+            <Descriptions title="区域地理联系信息" bordered size="small" column={2}>
+              <Descriptions.Item label="联系人">{detailOrg.contactName || '—'}</Descriptions.Item>
+              <Descriptions.Item label="联系电话">{detailOrg.contactPhone || '—'}</Descriptions.Item>
+              <Descriptions.Item label="联系地址" span={2}>{detailOrg.address || '—'}</Descriptions.Item>
+              <Descriptions.Item label="邮编">{detailOrg.postalCode || '—'}</Descriptions.Item>
+              <Descriptions.Item label="传真">{detailOrg.fax || '—'}</Descriptions.Item>
+              <Descriptions.Item label="邮箱" span={2}>{detailOrg.email || '—'}</Descriptions.Item>
+            </Descriptions>
+
+            <Descriptions title="企业工商税务详情" bordered size="small" column={2}>
+              <Descriptions.Item label="标识类型">
+                {detailOrg.idTypeCode ? taxIdNameMap.get(detailOrg.idTypeCode.toUpperCase()) ?? detailOrg.idTypeCode : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="注册标识号">{detailOrg.registrationNo || detailOrg.creditCode || '—'}</Descriptions.Item>
+              <Descriptions.Item label="分支机构编码">{detailOrg.branchCode || '—'}</Descriptions.Item>
+              <Descriptions.Item label="邓白氏编码">{detailOrg.dunsCode || '—'}</Descriptions.Item>
+              <Descriptions.Item label="公司名称">{detailOrg.companyName || '—'}</Descriptions.Item>
+              <Descriptions.Item label="公司类型">{detailOrg.companyType || '—'}</Descriptions.Item>
+              <Descriptions.Item label="法定代表人">{detailOrg.legalRep || '—'}</Descriptions.Item>
+              <Descriptions.Item label="住所">{detailOrg.registeredAddress || '—'}</Descriptions.Item>
+              <Descriptions.Item label="成立日期">{detailOrg.establishedDate || '—'}</Descriptions.Item>
+              <Descriptions.Item label="营业期限">{detailOrg.businessTermEnd || '—'}</Descriptions.Item>
+              <Descriptions.Item label="行业">
+                {detailOrg.industryCode ? industryNameMap.get(detailOrg.industryCode.toUpperCase()) ?? detailOrg.industryCode : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="纳税人类型">{taxpayerLabel(detailOrg.taxpayerType)}</Descriptions.Item>
+              <Descriptions.Item label="纳税识别号">{detailOrg.taxpayerId || '—'}</Descriptions.Item>
+              <Descriptions.Item label="电话">{detailOrg.companyPhone || '—'}</Descriptions.Item>
+              <Descriptions.Item label="开户行">{detailOrg.bankName || '—'}</Descriptions.Item>
+              <Descriptions.Item label="银行账户">{detailOrg.bankAccount || '—'}</Descriptions.Item>
+              <Descriptions.Item label="经营范围" span={2}>{detailOrg.businessScope || '—'}</Descriptions.Item>
+            </Descriptions>
+          </Space>
+        )}
+      </Drawer>
     </div>
   )
 }
