@@ -48,6 +48,7 @@ import {
 import { StaffsPage, UsersPage } from './features/tianquan/UserAndStaffPages'
 import { RolesAndGrantsPage, UnifiedResourceCatalogPage } from './features/tianquan/RbacPages'
 import {
+  LoginLogsPage,
   OAuthClientsPage,
   OperationLogsPage,
   ResourceServersPage,
@@ -105,6 +106,7 @@ const PAGES: readonly PageEntry[] = [
   { key: 'oauth-clients', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: 'OAuth 客户端', labelEn: 'OAuth Clients', path: '/iam/oauth/clients', icon: <KeyOutlined />, element: <OAuthClientsPage /> },
   { key: 'oauth-servers', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '资源服务器', labelEn: 'Resource Servers', path: '/iam/oauth/resource-servers', superOnly: true, icon: <SecurityScanOutlined />, element: <ResourceServersPage /> },
   { key: 'sessions', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '登录设备与会话', labelEn: 'Sessions', path: '/iam/security/sessions', icon: <LaptopOutlined />, element: <SessionsPage /> },
+  { key: 'login-logs', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '登录日志', labelEn: 'Login Logs', path: '/iam/security/login-logs', icon: <AuditOutlined />, element: <LoginLogsPage /> },
   { key: 'keys', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '签名密钥', labelEn: 'Signing Keys', path: '/iam/security/keys', superOnly: true, icon: <KeyOutlined />, element: <SigningKeysPage /> },
   { key: 'oplogs', groupKey: 'security', groupZh: '身份与安全', groupEn: 'Identity & Security', labelZh: '操作日志', labelEn: 'Operation Logs', path: '/iam/operation-logs', icon: <AuditOutlined />, element: <OperationLogsPage /> },
   { key: 'announcements', groupKey: 'announcements', groupZh: '企业公告', groupEn: 'Announcements', labelZh: '公告管理', labelEn: 'Announcements', path: '/iam/announcements', icon: <NotificationOutlined />, element: <AnnouncementsPage /> },

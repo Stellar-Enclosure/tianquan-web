@@ -308,12 +308,35 @@ export interface AttachmentRef {
   size?: string
 }
 
+export type IdentityDocType =
+  | 'CITIZENSHIP'
+  | 'PERMANENT_RESIDENT'
+  | 'GREEN_CARD'
+  | 'WORK_VISA'
+  | 'OTHER'
+
+export const IDENTITY_DOC_TYPE_OPTIONS: readonly { value: IdentityDocType; label: string }[] = [
+  { value: 'CITIZENSHIP', label: '国籍' },
+  { value: 'PERMANENT_RESIDENT', label: '永居' },
+  { value: 'GREEN_CARD', label: '绿卡' },
+  { value: 'WORK_VISA', label: '工作签证 / 长期居留' },
+  { value: 'OTHER', label: '其他居留身份' },
+]
+
+export function identityDocTypeLabel(docType?: string, legacy?: string): string {
+  const matched = IDENTITY_DOC_TYPE_OPTIONS.find((item) => item.value === docType)
+  if (matched) return matched.label
+  return legacy || docType || '国籍'
+}
+
 export interface IdentityDocItem {
   country: string
+  docType?: IdentityDocType | string
   nationalityType?: string
   idCardNo?: string
   passportNo?: string
   driverLicenseNo?: string
+  validFrom?: string
   validUntil?: string
   note?: string
   attachments?: AttachmentRef[]
@@ -323,6 +346,8 @@ export interface BankCardItem {
   bankName: string
   cardNo: string
   accountHolder?: string
+  usage?: string
+  currency?: string
   note?: string
   attachments?: AttachmentRef[]
 }
@@ -533,4 +558,24 @@ export interface OperationLogItem {
   action: string
   result: string
   summary: Record<string, unknown>
+}
+
+export interface LoginLogItem {
+  id: number
+  tenantId: number
+  tenantCode?: string
+  userId: number | null
+  staffId: number | null
+  orgId: number | null
+  orgName?: string
+  username: string
+  displayName?: string
+  channel: 'BROWSER' | 'APP' | string
+  platform: string
+  clientId?: string
+  clientName: string
+  ipAddress: string
+  result: 'SUCCESS' | 'FAILED' | string
+  message: string
+  loginAt: string
 }

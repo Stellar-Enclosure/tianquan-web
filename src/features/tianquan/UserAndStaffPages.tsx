@@ -38,16 +38,18 @@ import {
 import { useFeatureApi } from '../../api/tianquanClient'
 import { AttachmentListUploader, AvatarUploader } from './AttachmentUploader'
 import { buildPageState, buildTablePagination, usePageState, type PageData } from './usePageQuery'
-import type {
-  BankCardItem,
-  DeptItem,
-  EmpNoRule,
-  IdentityDocItem,
-  OrgItem,
-  PositionItem,
-  RoleItem,
-  StaffItem,
-  UserItem,
+import {
+  IDENTITY_DOC_TYPE_OPTIONS,
+  identityDocTypeLabel,
+  type BankCardItem,
+  type DeptItem,
+  type EmpNoRule,
+  type IdentityDocItem,
+  type OrgItem,
+  type PositionItem,
+  type RoleItem,
+  type StaffItem,
+  type UserItem,
 } from './types'
 
 const USER_STATUS_OPTIONS = [
@@ -257,13 +259,19 @@ export function UsersPage() {
                                 <Tag color="blue" style={{ margin: 0 }}>
                                   {d.country}
                                 </Tag>
-                                <span>{d.nationalityType || '国籍'}</span>
+                                <span>{identityDocTypeLabel(d.docType, d.nationalityType)}</span>
                               </Space>
                               <span className="tq-mono" style={{ color: '#64748B' }}>
                                 {[
                                   d.idCardNo ? `证件:${d.idCardNo}` : '',
                                   d.passportNo ? `护照:${d.passportNo}` : '',
-                                  d.validUntil ? `至${d.validUntil}` : '',
+                                  d.validFrom && d.validUntil
+                                    ? `${d.validFrom} 至 ${d.validUntil}`
+                                    : d.validUntil
+                                      ? `至 ${d.validUntil}`
+                                      : d.validFrom
+                                        ? `${d.validFrom} 起`
+                                        : '',
                                 ]
                                   .filter(Boolean)
                                   .join(' · ') || '已登记'}
@@ -400,11 +408,11 @@ export function UsersPage() {
                 {fields.map((f) => (
                   <div key={f.key} className="tq-subcard">
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0 10px' }}>
-                      <Form.Item {...f} name={[f.name, 'country']} label="国籍 / 签发国" rules={[{ required: true }]}>
+                      <Form.Item {...f} name={[f.name, 'country']} label="国家 / 签发地" rules={[{ required: true }]}>
                         <Input placeholder="中国 (CN)" />
                       </Form.Item>
-                      <Form.Item {...f} name={[f.name, 'nationalityType']} label="国籍性质">
-                        <Input placeholder="主国籍 / 第二国籍" />
+                      <Form.Item {...f} name={[f.name, 'docType']} label="证件类型" initialValue="CITIZENSHIP">
+                        <Select options={[...IDENTITY_DOC_TYPE_OPTIONS]} />
                       </Form.Item>
                       <Form.Item {...f} name={[f.name, 'idCardNo']} label="身份证 / 国民号">
                         <Input />
@@ -415,8 +423,11 @@ export function UsersPage() {
                       <Form.Item {...f} name={[f.name, 'driverLicenseNo']} label="驾照号及车型">
                         <Input />
                       </Form.Item>
-                      <Form.Item {...f} name={[f.name, 'validUntil']} label="证件有效期">
-                        <Input placeholder="2035-01-01" />
+                      <Form.Item {...f} name={[f.name, 'validFrom']} label="有效期开始">
+                        <Input type="date" />
+                      </Form.Item>
+                      <Form.Item {...f} name={[f.name, 'validUntil']} label="有效期截止">
+                        <Input type="date" />
                       </Form.Item>
                     </div>
                     <Space style={{ width: '100%', justifyContent: 'space-between' }}>
@@ -446,7 +457,7 @@ export function UsersPage() {
                   type="dashed"
                   block
                   icon={<PlusOutlined />}
-                  onClick={() => add({ country: '中国 (CN)', nationalityType: '主国籍', attachments: [] })}
+                  onClick={() => add({ country: '中国 (CN)', docType: 'CITIZENSHIP', validFrom: '', validUntil: '', attachments: [] })}
                 >
                   添加国家证件组
                 </Button>

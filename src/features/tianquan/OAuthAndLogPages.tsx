@@ -34,6 +34,7 @@ import { formatLocalDateTime, getBrowserTimeZone } from '../../utils/dateTime'
 import { buildPageState, buildTablePagination, usePageState, type PageData } from './usePageQuery'
 import type {
   DeviceSessionItem,
+  LoginLogItem,
   OAuthClientItem,
   OperationLogItem,
   ResourceServerItem,
@@ -1200,6 +1201,176 @@ export function OperationLogsPage() {
           </Space>
         )}
       </Drawer>
+    </div>
+  )
+}
+
+// ============================================================================
+// 15. 登录日志 (/iam/security/login-logs)
+// ============================================================================
+export function LoginLogsPage() {
+  const api = useFeatureApi()
+  const [filters, setFilters] = useState({
+    username: '',
+    channel: '',
+    result: '',
+    ipAddress: '',
+    keyword: '',
+  })
+  const { pageNo, pageSize, onPageChange, resetPage } = usePageState(10)
+
+  const logsQ = useQuery({
+    queryKey: ['tq', 'login-logs-page', filters, pageNo, pageSize],
+    queryFn: () =>
+      api.request<PageData<LoginLogItem>>('/api/v1/tianquan/security/login-logs/page', {
+        query: { ...filters, pageNo, pageSize },
+      }),
+  })
+
+  return (
+    <div className="tq-page">
+      <WorkspaceList
+        flushTable
+        filters={
+          <Space wrap>
+            <Input
+              placeholder="登录账号"
+              style={{ width: 150 }}
+              value={filters.username}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, username: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />
+            <Select
+              placeholder="全部端类型"
+              style={{ width: 130 }}
+              value={filters.channel || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, channel: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[
+                { value: 'BROWSER', label: 'BROWSER' },
+                { value: 'APP', label: 'APP' },
+              ]}
+            />
+            <Select
+              placeholder="全部结果"
+              style={{ width: 120 }}
+              value={filters.result || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, result: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[
+                { value: 'SUCCESS', label: '成功' },
+                { value: 'FAILED', label: '失败' },
+              ]}
+            />
+            <Input
+              placeholder="登录 IP"
+              style={{ width: 150 }}
+              value={filters.ipAddress}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, ipAddress: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />
+            <Input
+              placeholder="关键字（终端 / 客户端 / 说明）"
+              style={{ width: 210 }}
+              value={filters.keyword}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, keyword: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />
+            <Button
+              onClick={() => {
+                setFilters({ username: '', channel: '', result: '', ipAddress: '', keyword: '' })
+                resetPage()
+              }}
+            >
+              重置
+            </Button>
+          </Space>
+        }
+        table={
+          <WorkspaceTable<LoginLogItem>
+            rowKey="id"
+            loading={logsQ.isPending}
+            dataSource={logsQ.data?.records ?? []}
+            columns={[
+              {
+                title: `登录时间 (${getBrowserTimeZone()})`,
+                dataIndex: 'loginAt',
+                width: 185,
+                render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
+              },
+              { title: '登录账号', dataIndex: 'username', width: 140, code: true, strong: true },
+              { title: '姓名 / 显示名', dataIndex: 'displayName', width: 130 },
+              {
+                title: '登录结果',
+                dataIndex: 'result',
+                width: 100,
+                filterOptions: [
+                  { label: '成功', value: 'SUCCESS' },
+                  { label: '失败', value: 'FAILED' },
+                ],
+                render: (v: string) =>
+                  v === 'SUCCESS' ? (
+                    <Tag color="success" style={{ margin: 0 }}>
+                      成功
+                    </Tag>
+                  ) : (
+                    <Tag color="error" style={{ margin: 0 }}>
+                      失败
+                    </Tag>
+                  ),
+              },
+              {
+                title: '端类型',
+                dataIndex: 'channel',
+                width: 105,
+                render: (v: string) => <Tag style={{ margin: 0 }}>{v || 'BROWSER'}</Tag>,
+              },
+              {
+                title: '终端平台',
+                dataIndex: 'platform',
+                width: 210,
+                render: (v: string) => <WorkspaceEllipsisText value={v} maxWidth={190} />,
+              },
+              {
+                title: '客户端',
+                dataIndex: 'clientName',
+                width: 170,
+                render: (v: string) => <WorkspaceEllipsisText value={v} maxWidth={150} />,
+              },
+              { title: '登录 IP', dataIndex: 'ipAddress', width: 145, mono: true },
+              {
+                title: '所属租户',
+                key: 'tenantCode',
+                width: 115,
+                render: (_, r) => <WorkspaceEllipsisText value={r.tenantCode ?? r.tenantId} mono />,
+              },
+              {
+                title: '说明',
+                dataIndex: 'message',
+                width: 210,
+                render: (v: string) => <WorkspaceEllipsisText value={v} maxWidth={190} />,
+              },
+            ]}
+          />
+        }
+        pagination={buildTablePagination(logsQ.data?.page, pageNo, pageSize, onPageChange)}
+        pageState={buildPageState(logsQ)}
+      />
     </div>
   )
 }
