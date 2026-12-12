@@ -41,8 +41,18 @@ export interface FeatureRequestOptions {
   body?: unknown
 }
 
+export interface UploadedFileRef {
+  objectKey: string
+  fileName: string
+  contentType: string
+  size: number
+  url: string
+}
+
 export interface FeatureApiClient {
   request: <T = unknown>(path: string, options?: FeatureRequestOptions) => Promise<T>
+  uploadFile: (file: File, category?: string) => Promise<UploadedFileRef>
+  openFile: (objectKeyOrUrl: string, fileName?: string) => Promise<void>
 }
 
 export interface LoginPayload {
@@ -163,11 +173,59 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
     [token, activeTenantCode, clearSession],
   )
 
+  const uploadFile = useCallback(
+    async (file: File, category = 'attachments'): Promise<UploadedFileRef> => {
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('category', category)
+      const headers: Record<string, string> = { Accept: 'application/json' }
+      if (token) headers.Authorization = `Bearer ${token}`
+      if (activeTenantCode) headers['X-Tenant-Code'] = activeTenantCode
+      const resp = await fetch(buildUrl('/api/v1/tianquan/files/upload'), {
+        method: 'POST',
+        headers,
+        body: formData,
+      })
+      const parsed = (await resp.json()) as ApiEnvelope<UploadedFileRef>
+      if (!resp.ok || !parsed.success) {
+        throw new Error(parsed?.message || `附件上传失败 (${resp.status})`)
+      }
+      return parsed.data
+    },
+    [token, activeTenantCode],
+  )
+
+  const openFile = useCallback(
+    async (objectKeyOrUrl: string, fileName?: string): Promise<void> => {
+      const targetUrl = objectKeyOrUrl.startsWith('http') || objectKeyOrUrl.startsWith('/')
+        ? objectKeyOrUrl
+        : buildUrl('/api/v1/tianquan/files/download', { key: objectKeyOrUrl })
+      const headers: Record<string, string> = {}
+      if (token) headers.Authorization = `Bearer ${token}`
+      if (activeTenantCode) headers['X-Tenant-Code'] = activeTenantCode
+      const resp = await fetch(targetUrl, { headers })
+      if (!resp.ok) throw new Error(`附件下载失败 (${resp.status})`)
+      const blob = await resp.blob()
+      const blobUrl = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = blobUrl
+      a.target = '_blank'
+      if (fileName) a.download = fileName
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000)
+    },
+    [token, activeTenantCode],
+  )
+
   const api = useMemo<FeatureApiClient>(
     () => ({
       request: <T = unknown,>(path: string, options?: FeatureRequestOptions) => rawRequest<T>(path, options),
+      uploadFile,
+      openFile,
     }),
-    [rawRequest],
+    [rawRequest, uploadFile, openFile],
   )
 
   const refreshMe = useCallback(

@@ -936,6 +936,12 @@ export function UnifiedResourceCatalogPage() {
     onError: (e: Error) => msg.error(e.message),
   })
 
+  const syncTianshuMut = useMutation({
+    mutationFn: () => api.request<{ syncedCount: number; source: string }>('/api/v1/tianquan/catalog/sync-tianshu', { method: 'POST' }),
+    onSuccess: (res) => { msg.success(`已从天枢同步 ${res.syncedCount} 个真实应用（来源：${res.source}）`); refresh() },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
   const apps = appsQ.data ?? []
   const curApp = apps.find((a) => a.appCode === selectedApp) ?? apps[0]
 
@@ -944,9 +950,14 @@ export function UnifiedResourceCatalogPage() {
       {ctxHolder}
       <div className="tq-header">
         <h2 className="tq-header-title">资源目录</h2>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => { menuForm.resetFields(); menuForm.setFieldsValue({ group: '业务模块', superOnly: false }); setMenuModal({ open: true, editing: null }) }}>
-          新增页面菜单
-        </Button>
+        <Space>
+          <Button loading={syncTianshuMut.isPending} onClick={() => syncTianshuMut.mutate()}>
+            从天枢同步应用与业务域
+          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => { menuForm.resetFields(); menuForm.setFieldsValue({ group: '业务模块', superOnly: false }); setMenuModal({ open: true, editing: null }) }}>
+            新增页面菜单
+          </Button>
+        </Space>
       </div>
 
       <div className="tq-split">

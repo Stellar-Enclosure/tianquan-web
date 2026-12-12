@@ -25,6 +25,7 @@ import {
   message,
 } from 'antd'
 import { useFeatureApi } from '../../api/tianquanClient'
+import { AttachmentListUploader, AvatarUploader } from './AttachmentUploader'
 import type {
   DeptItem,
   EmpNoRule,
@@ -172,6 +173,7 @@ export function UsersPage() {
             <Form.Item name="ethnicity" label="民族 / 种族"><Input placeholder="如：汉族" /></Form.Item>
             <Form.Item name="mobile" label="手机号"><Input /></Form.Item>
             <Form.Item name="email" label="邮箱"><Input /></Form.Item>
+            <Form.Item name="avatarUrl" label="用户头像 (Ceph S3)"><AvatarUploader /></Form.Item>
           </div>
 
           <Divider plain>国籍与法定证件列表（按国家聚合，防止跨国证件错配）</Divider>
@@ -192,6 +194,9 @@ export function UsersPage() {
                       <Form.Item {...f} name={[f.name, 'note']} label="备注" style={{ flex: 1, marginBottom: 0, width: 520 }}><Input placeholder="填写签发机关或说明" /></Form.Item>
                       <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(f.name)}>移除该国证件</Button>
                     </Space>
+                    <Form.Item {...f} name={[f.name, 'attachments']} label="证件照片 / 扫描件附件（身份证 / 护照 / 驾照）" style={{ marginTop: 8, marginBottom: 0 }}>
+                      <AttachmentListUploader category="identity-docs" buttonText="上传证件照片 (Ceph S3)" />
+                    </Form.Item>
                   </div>
                 ))}
                 <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ country: '中国 (CN)', nationalityType: '主国籍', attachments: [] })}>添加国家证件组</Button>
@@ -214,6 +219,9 @@ export function UsersPage() {
                       <Form.Item {...f} name={[f.name, 'note']} label="备注" style={{ flex: 1, marginBottom: 0, width: 520 }}><Input placeholder="如：工资卡 / 报销卡" /></Form.Item>
                       <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(f.name)}>移除</Button>
                     </Space>
+                    <Form.Item {...f} name={[f.name, 'attachments']} label="银行卡照片 / 凭证附件" style={{ marginTop: 8, marginBottom: 0 }}>
+                      <AttachmentListUploader category="bank-cards" buttonText="上传银行卡附件 (Ceph S3)" />
+                    </Form.Item>
                   </div>
                 ))}
                 <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ bankName: '', cardNo: '', attachments: [] })}>添加银行卡</Button>
@@ -412,6 +420,9 @@ export function StaffsPage() {
                       <Form.Item {...f} name={[f.name, 'note']} label="备注" style={{ marginBottom: 0, width: 560 }}><Input /></Form.Item>
                       <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(f.name)}>移除</Button>
                     </Space>
+                    <Form.Item {...f} name={[f.name, 'attachments']} label="证明材料附件" style={{ marginTop: 8, marginBottom: 0 }}>
+                      <AttachmentListUploader category="staff-work" buttonText="上传就业证明 (Ceph S3)" />
+                    </Form.Item>
                   </div>
                 ))}
                 <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ company: '', title: '', attachments: [] })}>添加就业经历</Button>
@@ -435,12 +446,20 @@ export function StaffsPage() {
                       <Form.Item {...f} name={[f.name, 'note']} label="备注" style={{ marginBottom: 0, width: 560 }}><Input /></Form.Item>
                       <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(f.name)}>移除</Button>
                     </Space>
+                    <Form.Item {...f} name={[f.name, 'attachments']} label="学历 / 学位证明附件" style={{ marginTop: 8, marginBottom: 0 }}>
+                      <AttachmentListUploader category="staff-education" buttonText="上传学历证明 (Ceph S3)" />
+                    </Form.Item>
                   </div>
                 ))}
                 <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ school: '', major: '', attachments: [] })}>添加学习经历</Button>
               </>
             )}
           </Form.List>
+
+          <Divider plain>个人简历附件（支持多份上传至 Ceph S3）</Divider>
+          <Form.Item name="resumes" style={{ marginBottom: 0 }}>
+            <AttachmentListUploader category="staff-resumes" buttonText="上传个人简历 (Ceph S3)" />
+          </Form.Item>
         </Form>
       </Modal>
 
