@@ -1,3 +1,15 @@
+@keyframes rbAuroraFloat {
+  0% {
+    background-position: 0% 50%, 100% 0%, 30% 100%, 0% 0%;
+  }
+  50% {
+    background-position: 100% 50%, 0% 100%, 70% 10%, 0% 0%;
+  }
+  100% {
+    background-position: 0% 50%, 100% 0%, 30% 100%, 0% 0%;
+  }
+}
+
 .tq-login-page {
   min-height: 100vh;
   width: 100%;
@@ -7,7 +19,14 @@
   padding: 24px;
   position: relative;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 0%, #101b3d 0%, #070b18 65%, #040710 100%);
+  background-color: #162a5c;
+  background-image:
+    radial-gradient(at 18% 22%, rgba(56, 189, 248, 0.55) 0px, transparent 52%),
+    radial-gradient(at 84% 18%, rgba(129, 140, 248, 0.58) 0px, transparent 54%),
+    radial-gradient(at 52% 86%, rgba(45, 212, 191, 0.42) 0px, transparent 55%),
+    linear-gradient(135deg, #132552 0%, #1e3a8a 48%, #312e81 100%);
+  background-size: 160% 160%, 160% 160%, 160% 160%, 100% 100%;
+  animation: rbAuroraFloat 18s ease-in-out infinite;
   color: #f8fafc;
 }
 
@@ -26,16 +45,16 @@
   z-index: 1;
   pointer-events: none;
   background-image:
-    linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0.85), transparent 78%);
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.55), transparent 76%);
 }
 
 .tq-login-topbar {
   position: fixed;
-  top: 20px;
-  right: 24px;
+  top: 24px;
+  right: 28px;
   z-index: 10;
 }
 
@@ -43,37 +62,41 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 14px;
+  padding: 8px 16px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(15, 23, 42, 0.56);
-  backdrop-filter: blur(12px);
-  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+  transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
 }
 
 .rb-lang-pill:hover {
-  border-color: rgba(56, 189, 248, 0.55);
-  background: rgba(15, 23, 42, 0.82);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.48);
+  transform: translateY(-1px);
 }
 
 .tq-login-card {
   position: relative;
   z-index: 2;
   width: 100%;
-  max-width: 400px;
-  background: rgba(10, 16, 33, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  border-radius: 22px;
-  padding: 36px 32px 32px;
+  max-width: 416px;
+  background: rgba(15, 26, 56, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 26px;
+  padding: 42px 36px 36px;
   box-shadow:
-    0 24px 72px rgba(2, 6, 23, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(20px);
+    0 30px 80px rgba(10, 18, 46, 0.42),
+    inset 0 1px 1px rgba(255, 255, 255, 0.34),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
   overflow: hidden;
 }
 
@@ -83,8 +106,8 @@
   inset: 0;
   pointer-events: none;
   background: radial-gradient(
-    320px circle at var(--spot-x, 50%) var(--spot-y, 0%),
-    rgba(56, 189, 248, 0.14),
+    340px circle at var(--spot-x, 50%) var(--spot-y, 0%),
+    rgba(125, 211, 252, 0.22),
     transparent 65%
   );
   opacity: var(--spot-opacity, 0);
@@ -95,70 +118,110 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 28px;
+  gap: 14px;
+  margin-bottom: 32px;
+}
+
+.tq-login-logo-wrap {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  box-shadow:
+    0 12px 28px rgba(15, 23, 42, 0.24),
+    0 0 0 1px rgba(255, 255, 255, 0.55);
 }
 
 .tq-login-logo {
   display: block;
   object-fit: contain;
-  filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.35));
+  border-radius: 10px;
 }
 
 .tq-login-card-title {
   margin: 0;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
-  letter-spacing: -0.01em;
-  color: #f8fafc;
+  letter-spacing: -0.015em;
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(15, 23, 42, 0.25);
+}
+
+.tq-login-card .ant-form-item {
+  margin-bottom: 20px;
 }
 
 .tq-login-card .ant-form-item-label > label {
-  color: #cbd5e1 !important;
+  color: rgba(241, 245, 249, 0.92) !important;
   font-size: 13px;
   font-weight: 500;
 }
 
 .tq-login-card .ant-input-affix-wrapper {
-  background: rgba(15, 23, 42, 0.72) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  border-radius: 10px !important;
-  color: #f8fafc !important;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  height: 46px;
+  padding: 0 14px;
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-radius: 12px !important;
+  color: #ffffff !important;
+  backdrop-filter: blur(10px);
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
 
-.tq-login-card .ant-input-affix-wrapper:hover,
+.tq-login-card .ant-input-affix-wrapper:hover {
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(255, 255, 255, 0.42) !important;
+}
+
 .tq-login-card .ant-input-affix-wrapper-focused {
-  border-color: rgba(56, 189, 248, 0.65) !important;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.14) !important;
+  background: rgba(255, 255, 255, 0.18) !important;
+  border-color: #7dd3fc !important;
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.24) !important;
 }
 
 .tq-login-card .ant-input {
   background: transparent !important;
-  color: #f8fafc !important;
+  color: #ffffff !important;
+  font-size: 14px;
 }
 
 .tq-login-card .ant-input::placeholder {
-  color: #64748b !important;
+  color: rgba(226, 232, 240, 0.58) !important;
 }
 
 .tq-login-card .ant-input-prefix,
 .tq-login-card .ant-input-password-icon {
-  color: #94a3b8 !important;
+  color: rgba(226, 232, 240, 0.85) !important;
+}
+
+.tq-login-card .ant-input-prefix {
+  margin-right: 10px;
 }
 
 .rb-login-submit {
-  height: 44px !important;
+  height: 46px !important;
   margin-top: 8px;
-  border-radius: 10px !important;
+  border-radius: 12px !important;
+  font-size: 15px !important;
   font-weight: 600 !important;
-  border: none !important;
-  background: linear-gradient(95deg, #0ea5e9 0%, #4f46e5 55%, #6366f1 100%) !important;
-  box-shadow: 0 10px 26px rgba(56, 189, 248, 0.22);
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  background: linear-gradient(95deg, #38bdf8 0%, #3b82f6 48%, #6366f1 100%) !important;
+  box-shadow:
+    0 12px 28px rgba(37, 99, 235, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease !important;
 }
 
 .rb-login-submit:hover:not(:disabled) {
-  filter: brightness(1.08);
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow:
+    0 16px 34px rgba(56, 189, 248, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
 }
 
 .tq-center-loading {

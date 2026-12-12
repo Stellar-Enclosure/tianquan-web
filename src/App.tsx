@@ -64,7 +64,7 @@ function readStoredLocale(): 'zh-CN' | 'en-US' {
   } catch {
     // ignore
   }
-  return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN'
+  return 'zh-CN'
 }
 
 const queryClient = new QueryClient({
