@@ -10,11 +10,14 @@ import {
   EnvironmentOutlined,
   PlusOutlined,
   SettingOutlined,
+  UserSwitchOutlined,
 } from '@ant-design/icons'
 import {
+  Alert,
   Button,
   Card,
   Checkbox,
+  Divider,
   Flex,
   Form,
   Input,
@@ -24,8 +27,10 @@ import {
   Select,
   Space,
   Splitter,
+  Switch,
   Tag,
   Tooltip,
+  Typography,
   message,
 } from 'antd'
 import {
@@ -44,8 +49,10 @@ import type {
   PositionItem,
   RegionItem,
   RegionLevelItem,
+  TenantAdminUserItem,
   TenantGatewayMeta,
   TenantItem,
+  UserItem,
 } from './types'
 
 const STATUS_FILTER_OPTIONS = [
@@ -104,7 +111,10 @@ export function TenantsPage() {
   const [editing, setEditing] = useState<TenantItem | null>(null)
   const [appsTarget, setAppsTarget] = useState<TenantItem | null>(null)
   const [selectedApps, setSelectedApps] = useState<string[]>([])
+  const [adminTarget, setAdminTarget] = useState<TenantItem | null>(null)
+  const [createNewAdmin, setCreateNewAdmin] = useState(false)
   const [form] = Form.useForm()
+  const [adminForm] = Form.useForm()
 
   const tenantsQ = useQuery({
     queryKey: ['tq', 'tenants-page', filters, pageNo, pageSize],
@@ -120,6 +130,11 @@ export function TenantsPage() {
   const appsQ = useQuery({
     queryKey: ['tq', 'catalog-apps-all'],
     queryFn: () => api.request<CatalogApp[]>('/api/v1/tianquan/catalog/apps'),
+  })
+  const usersQ = useQuery({
+    queryKey: ['tq', 'users-all'],
+    enabled: Boolean(adminTarget) || modalOpen,
+    queryFn: () => api.request<UserItem[]>('/api/v1/tianquan/users'),
   })
 
   const baseDomain = gatewayMetaQ.data?.baseDomain || 'stellar.k8s.internal.egon.top'
@@ -169,6 +184,23 @@ export function TenantsPage() {
         msg.success(res?.routeSyncMessage || '已下发至 Cilium Gateway')
       }
       void qc.invalidateQueries({ queryKey: ['tq', 'tenants-page'] })
+    },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
+  const bindAdminsMut = useMutation({
+    mutationFn: ({ id, payload }: { id: number; payload: Record<string, unknown> }) =>
+      api.request<TenantItem>(`/api/v1/tianquan/tenants/${id}/admins`, {
+        method: 'PUT',
+        body: payload,
+      }),
+    onSuccess: (res) => {
+      const count = res?.adminUsers?.length ?? 0
+      msg.success(`已保存租户管理员账号（当前共 ${count} 名管理员）`)
+      setAdminTarget(null)
+      setCreateNewAdmin(false)
+      void qc.invalidateQueries({ queryKey: ['tq', 'tenants-page'] })
+      void qc.invalidateQueries({ queryKey: ['tq', 'users-all'] })
     },
     onError: (e: Error) => msg.error(e.message),
   })
@@ -312,7 +344,7 @@ export function TenantsPage() {
               {
                 title: '已开通应用',
                 dataIndex: 'subscribedApps',
-                width: 240,
+                width: 220,
                 sortValue: (r) => r.subscribedApps?.length ?? 0,
                 filterValue: (r) => r.subscribedApps ?? [],
                 render: (apps: string[]) => {
@@ -332,6 +364,51 @@ export function TenantsPage() {
                   )
                 },
               },
+              {
+                title: '租户管理员',
+                dataIndex: 'adminUsers',
+                width: 210,
+                sortValue: (r) => r.adminUsers?.length ?? 0,
+                filterValue: (r) =>
+                  (r.adminUsers ?? []).map((a) => `${a.realName} ${a.username}`),
+                render: (admins: TenantAdminUserItem[] | undefined) => {
+                  const list = admins ?? []
+                  return list.length > 0 ? (
+                    <WorkspaceOverflowTags
+                      maxVisible={2}
+                      alwaysShowPopover
+                      popoverTitle={`租户管理员 (${list.length})`}
+                      items={list.map((a) => ({
+                        key: a.userId,
+                        label: `${a.realName || a.username} (${a.username})`,
+                        color: a.superAdmin ? 'gold' : 'purple',
+                      }))}
+                      renderPopoverContent={() => (
+                        <div className="tq-popover-list">
+                          {list.map((a) => (
+                            <div key={a.userId} className="tq-popover-row">
+                              <Space size={6}>
+                                <strong>{a.realName || a.username}</strong>
+                                <span className="tq-mono" style={{ color: '#64748B' }}>
+                                  {a.username}
+                                </span>
+                                <Tag color={a.superAdmin ? 'gold' : 'purple'} style={{ margin: 0 }}>
+                                  {a.roleName}
+                                </Tag>
+                              </Space>
+                              <span className="tq-mono" style={{ color: '#64748B' }}>
+                                {[a.mobile, a.email].filter(Boolean).join(' · ') || '已启用'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    />
+                  ) : (
+                    <Typography.Text type="secondary">未绑定</Typography.Text>
+                  )
+                },
+              },
               { title: '联系人', dataIndex: 'contactName', width: 110 },
               { title: '联系电话', dataIndex: 'contactPhone', width: 140, mono: true },
               { title: '备注', dataIndex: 'note', width: 180 },
@@ -348,6 +425,22 @@ export function TenantsPage() {
                 isAction: true,
                 render: (_, r) => (
                   <>
+                    <Button
+                      type="link"
+                      size="small"
+                      icon={<UserSwitchOutlined />}
+                      onClick={() => {
+                        setAdminTarget(r)
+                        setCreateNewAdmin(false)
+                        const boundTenantAdminIds = (r.adminUsers ?? [])
+                          .filter((a) => !a.superAdmin)
+                          .map((a) => a.userId)
+                        adminForm.resetFields()
+                        adminForm.setFieldsValue({ userIds: boundTenantAdminIds })
+                      }}
+                    >
+                      绑定管理员
+                    </Button>
                     <Button
                       type="link"
                       size="small"
@@ -455,12 +548,141 @@ export function TenantsPage() {
               <Input />
             </Form.Item>
           </Space>
+          {!editing && (
+            <Form.Item name="adminUserIds" label="绑定初始租户管理员账号（可选，创建后也可随时绑定或新建）">
+              <Select
+                mode="multiple"
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="选择已有全局用户作为租户管理员"
+                options={(usersQ.data ?? [])
+                  .filter((u) => u.status === 'ACTIVE')
+                  .map((u) => ({
+                    value: u.id,
+                    label: `${u.realName} (${u.username})`,
+                  }))}
+              />
+            </Form.Item>
+          )}
           <Form.Item name="status" label="状态">
             <Select options={[...STATUS_FILTER_OPTIONS]} />
           </Form.Item>
           <Form.Item name="note" label="备注">
             <Input.TextArea rows={2} />
           </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={`绑定租户管理员账号 · ${adminTarget?.name ?? ''}`}
+        open={Boolean(adminTarget)}
+        width={580}
+        onCancel={() => {
+          setAdminTarget(null)
+          setCreateNewAdmin(false)
+        }}
+        onOk={() => void adminForm.submit()}
+        okText="保存绑定"
+        confirmLoading={bindAdminsMut.isPending}
+      >
+        <Form
+          form={adminForm}
+          layout="vertical"
+          onFinish={(values: {
+            userIds?: number[]
+            newUsername?: string
+            newRealName?: string
+            newPassword?: string
+            newMobile?: string
+            newEmail?: string
+          }) => {
+            if (!adminTarget) return
+            const payload: Record<string, unknown> = {
+              userIds: values.userIds ?? [],
+            }
+            if (createNewAdmin && values.newUsername?.trim()) {
+              payload.newAdmin = {
+                username: values.newUsername.trim(),
+                realName: values.newRealName?.trim() || values.newUsername.trim(),
+                password: values.newPassword,
+                mobile: values.newMobile?.trim() || '',
+                email: values.newEmail?.trim() || '',
+              }
+            }
+            bindAdminsMut.mutate({ id: adminTarget.id, payload })
+          }}
+        >
+          {(adminTarget?.adminUsers ?? []).some((a) => a.superAdmin) && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={`平台系统超级管理员（${(adminTarget?.adminUsers ?? [])
+                .filter((a) => a.superAdmin)
+                .map((a) => `${a.realName} / ${a.username}`)
+                .join('、')}）已默认拥有总控权限，下方可额外绑定或调整租户管理员。`}
+            />
+          )}
+          <Form.Item
+            name="userIds"
+            label="已绑定的租户管理员账号（可多选已有全局用户，取消勾选即解除该租户的租户管理员绑定）"
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="搜索登录账号或姓名选择全局用户"
+              options={(usersQ.data ?? [])
+                .filter((u) => u.status === 'ACTIVE')
+                .map((u) => ({
+                  value: u.id,
+                  label: `${u.realName} (${u.username})${u.mobile ? ` · ${u.mobile}` : ''}`,
+                }))}
+            />
+          </Form.Item>
+
+          <Divider plain style={{ margin: '12px 0' }}>
+            <Space size={8}>
+              <span>同时新建管理员账号并绑定</span>
+              <Switch size="small" checked={createNewAdmin} onChange={setCreateNewAdmin} />
+            </Space>
+          </Divider>
+
+          {createNewAdmin && (
+            <div className="tq-subcard" style={{ marginBottom: 0 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 12px' }}>
+                <Form.Item
+                  name="newUsername"
+                  label="登录账号"
+                  rules={[{ required: true, message: '请输入新管理员登录账号' }]}
+                >
+                  <Input placeholder={`如 ${adminTarget?.code || 'tenant'}-admin`} />
+                </Form.Item>
+                <Form.Item
+                  name="newRealName"
+                  label="真实姓名"
+                  rules={[{ required: true, message: '请输入管理员姓名' }]}
+                >
+                  <Input placeholder="如 企业管理员" />
+                </Form.Item>
+                <Form.Item
+                  name="newPassword"
+                  label="初始登录密码"
+                  rules={[{ required: true, message: '请输入初始登录密码' }]}
+                >
+                  <Input.Password placeholder="设置登录密码" />
+                </Form.Item>
+                <Form.Item name="newMobile" label="手机号">
+                  <Input placeholder="选填" />
+                </Form.Item>
+              </div>
+              <Form.Item name="newEmail" label="邮箱" style={{ marginBottom: 0 }}>
+                <Input placeholder="选填" />
+              </Form.Item>
+            </div>
+          )}
         </Form>
       </Modal>
 

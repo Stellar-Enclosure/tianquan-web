@@ -67,6 +67,18 @@ export interface ScopeTarget {
   includeSub: boolean
 }
 
+export interface TenantAdminUserItem {
+  userId: number
+  staffId: number
+  username: string
+  realName: string
+  mobile?: string
+  email?: string
+  roleCode: string
+  roleName: string
+  superAdmin?: boolean
+}
+
 export interface TenantItem {
   id: number
   code: string
@@ -75,6 +87,7 @@ export interface TenantItem {
   domain: string
   baseDomain?: string
   subscribedApps: string[]
+  adminUsers?: TenantAdminUserItem[]
   contactName: string
   contactPhone: string
   status: string

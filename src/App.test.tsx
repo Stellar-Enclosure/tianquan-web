@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
 import { TianquanAuthProvider } from './api/tianquanClient'
+import { TenantsPage } from './features/tianquan/DirectoryPages'
 import { OperationLogsPage } from './features/tianquan/OAuthAndLogPages'
 import { UnifiedResourceCatalogPage } from './features/tianquan/RbacPages'
 import { accessLevelLabel, isScopeWithin } from './features/tianquan/types'
@@ -170,5 +171,86 @@ describe('Tianquan unified App entry', () => {
     expect(screen.getAllByText('路由路径').length).toBeGreaterThan(0)
     expect(screen.getByText('+2')).toBeInTheDocument()
     expect(container.querySelector('.tq-inline-btn-row')).not.toBeNull()
+  })
+
+  it('renders TenantsPage with single-value columns, tenant admin binding action, and visible bottom pagination', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes('/tenants/page')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            code: 200,
+            data: {
+              records: [
+                {
+                  id: 2,
+                  code: 'test1',
+                  name: '测试企业一 (test1)',
+                  subdomain: 'test1',
+                  domain: 'test1.stellar.k8s.internal.egon.top',
+                  subscribedApps: ['tianquan', 'tianshu', 'yuheng'],
+                  adminUsers: [
+                    {
+                      userId: 1002,
+                      staffId: 1002,
+                      username: 'tenant-admin',
+                      realName: 'test1 管理员',
+                      roleCode: 'TENANT_ADMIN',
+                      roleName: '租户管理员',
+                    },
+                  ],
+                  contactName: '租户管理员',
+                  contactPhone: '+8613800000002',
+                  status: 'ACTIVE',
+                  routeSyncStatus: 'SYNCED',
+                  note: '测试租户 1',
+                },
+              ],
+              page: {
+                total: 3,
+                pageNo: 1,
+                pageSize: 10,
+                pages: 1,
+                hasNext: false,
+                hasPrevious: false,
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/tenants/gateway-meta')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            code: 200,
+            data: { enabled: true, namespace: 'ziwei-test', gatewayName: 'stellar-test-gw', baseDomain: 'stellar.k8s.internal.egon.top' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/catalog/apps')) {
+        return new Response(JSON.stringify({ success: true, code: 200, data: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({ success: true, code: 200, data: [] }), { status: 200 })
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <TianquanAuthProvider>
+          <TenantsPage />
+        </TianquanAuthProvider>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('test1 管理员 (tenant-admin)')).toBeInTheDocument()
+    expect(screen.getAllByText('租户管理员').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: /绑定管理员/ })).toBeInTheDocument()
+    expect(container.querySelector('[data-region="pagination"] .ant-pagination')).not.toBeNull()
   })
 })
