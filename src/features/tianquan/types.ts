@@ -71,12 +71,24 @@ export interface TenantItem {
   id: number
   code: string
   name: string
+  subdomain?: string
   domain: string
+  baseDomain?: string
   subscribedApps: string[]
   contactName: string
   contactPhone: string
   status: string
+  routeSyncStatus?: string
+  routeSyncMessage?: string
+  routeSyncedAt?: string | null
   note: string
+}
+
+export interface TenantGatewayMeta {
+  enabled: boolean
+  namespace: string
+  gatewayName: string
+  baseDomain: string
 }
 
 export interface RegionLevelItem {

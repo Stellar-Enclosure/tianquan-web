@@ -55,8 +55,18 @@ export interface FeatureApiClient {
   openFile: (objectKeyOrUrl: string, fileName?: string) => Promise<void>
 }
 
+export interface ResolvedTenantInfo {
+  id: number
+  code: string
+  name: string
+  subdomain: string
+  domain: string
+  status: string
+  baseDomain?: string
+}
+
 export interface LoginPayload {
-  tenantCode: string
+  tenantCode?: string
   username: string
   password: string
 }
@@ -67,6 +77,7 @@ export interface TianquanAuthContextValue {
   activeTenantCode: string
   loading: boolean
   api: FeatureApiClient
+  resolveTenantByHost: (host?: string) => Promise<ResolvedTenantInfo>
   login: (payload: LoginPayload) => Promise<MePermissions>
   logout: () => Promise<void>
   switchTenant: (tenantCode: string) => Promise<void>
@@ -290,8 +301,22 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const resolveTenantByHost = useCallback(
+    async (host?: string): Promise<ResolvedTenantInfo> => {
+      const targetHost = (host ?? window.location.hostname).trim()
+      return rawRequest<ResolvedTenantInfo>(
+        '/api/v1/tianquan/auth/resolve-tenant',
+        { method: 'GET', query: targetHost ? { host: targetHost } : undefined },
+        null,
+        '',
+      )
+    },
+    [rawRequest],
+  )
+
   const login = useCallback(
     async (payload: LoginPayload): Promise<MePermissions> => {
+      const effTenant = payload.tenantCode?.trim() || undefined
       const res = await rawRequest<{
         accessToken: string
         tenantCode: string
@@ -301,7 +326,7 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
         {
           method: 'POST',
           body: {
-            tenantCode: payload.tenantCode,
+            ...(effTenant ? { tenantCode: effTenant } : {}),
             username: payload.username,
             password: payload.password,
             channel: 'BROWSER',
@@ -309,7 +334,7 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
           },
         },
         null,
-        payload.tenantCode,
+        effTenant ?? '',
       )
       localStorage.setItem(TOKEN_STORAGE_KEY, res.accessToken)
       localStorage.setItem(TENANT_STORAGE_KEY, res.tenantCode)
@@ -350,12 +375,13 @@ export function TianquanAuthProvider({ children }: { children: ReactNode }) {
       activeTenantCode,
       loading,
       api,
+      resolveTenantByHost,
       login,
       logout,
       switchTenant,
       refreshMe: () => refreshMe(token, activeTenantCode),
     }),
-    [token, me, activeTenantCode, loading, api, login, logout, switchTenant, refreshMe],
+    [token, me, activeTenantCode, loading, api, resolveTenantByHost, login, logout, switchTenant, refreshMe],
   )
 
   return <TianquanAuthContext.Provider value={value}>{children}</TianquanAuthContext.Provider>

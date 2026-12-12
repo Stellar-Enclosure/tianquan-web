@@ -38,6 +38,7 @@ describe('Tianquan unified App entry', () => {
   it('renders unified Dark Aurora login page when unauthenticated', () => {
     render(<App />)
     expect(screen.getByText('天权 · 统一身份与权限治理')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /进入天权控制台/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /登录天权工作台/ })).toBeInTheDocument()
+    expect(screen.queryByText('所属租户')).not.toBeInTheDocument()
   })
 })

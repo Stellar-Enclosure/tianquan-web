@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AppstoreOutlined,
   BankOutlined,
+  CloudUploadOutlined,
   DeleteOutlined,
   EditOutlined,
   EnvironmentOutlined,
@@ -10,6 +11,7 @@ import {
   SettingOutlined,
 } from '@ant-design/icons'
 import {
+  Alert,
   Button,
   Card,
   Checkbox,
@@ -21,6 +23,7 @@ import {
   Space,
   Table,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd'
@@ -32,14 +35,34 @@ import type {
   PositionItem,
   RegionItem,
   RegionLevelItem,
+  TenantGatewayMeta,
   TenantItem,
 } from './types'
 
 const statusTag = (s: string) =>
   s === 'ACTIVE' ? <Tag color="success">已启用</Tag> : <Tag color="error">已停用</Tag>
 
+const routeSyncTag = (status?: string, msg?: string, syncedAt?: string | null) => {
+  const map: Record<string, { color: string; label: string }> = {
+    SYNCED: { color: 'success', label: '已下发 Cilium' },
+    PENDING: { color: 'warning', label: '待下发' },
+    DISABLED: { color: 'default', label: '已下线' },
+    FAILED: { color: 'error', label: '下发失败' },
+    SKIPPED: { color: 'processing', label: '本地跳过' },
+  }
+  const info = map[status || 'PENDING'] ?? { color: 'default', label: status || '待下发' }
+  const tip = [msg, syncedAt ? `最近同步: ${new Date(syncedAt).toLocaleString()}` : ''].filter(Boolean).join(' · ')
+  return (
+    <Tooltip title={tip || '点击“下发路由”同步至 Cilium Gateway API'}>
+      <Tag color={info.color} style={{ cursor: 'help' }}>
+        {info.label}
+      </Tag>
+    </Tooltip>
+  )
+}
+
 // ============================================================================
-// 1. 租户管理 (/iam/tenants) — 统一 subscribedApps（control 无特殊分支）
+// 1. 租户管理 (/iam/tenants) — 子域名 + Cilium Gateway API 路由下发 + 统一 subscribedApps
 // ============================================================================
 export function TenantsPage() {
   const api = useFeatureApi()
@@ -56,18 +79,25 @@ export function TenantsPage() {
     queryKey: ['tq', 'tenants', filters],
     queryFn: () => api.request<TenantItem[]>('/api/v1/tianquan/tenants', { query: filters }),
   })
+  const gatewayMetaQ = useQuery({
+    queryKey: ['tq', 'tenant-gateway-meta'],
+    queryFn: () => api.request<TenantGatewayMeta>('/api/v1/tianquan/tenants/gateway-meta'),
+  })
   const appsQ = useQuery({
     queryKey: ['tq', 'catalog-apps-all'],
     queryFn: () => api.request<CatalogApp[]>('/api/v1/tianquan/catalog/apps'),
   })
 
+  const baseDomain = gatewayMetaQ.data?.baseDomain || 'stellar.k8s.internal.egon.top'
+
   const saveMut = useMutation({
     mutationFn: (values: Record<string, unknown>) =>
       editing
-        ? api.request(`/api/v1/tianquan/tenants/${editing.id}`, { method: 'PUT', body: values })
-        : api.request('/api/v1/tianquan/tenants', { method: 'POST', body: values }),
-    onSuccess: () => {
-      msg.success(editing ? '租户已更新' : '租户已创建')
+        ? api.request<TenantItem>(`/api/v1/tianquan/tenants/${editing.id}`, { method: 'PUT', body: values })
+        : api.request<TenantItem>('/api/v1/tianquan/tenants', { method: 'POST', body: values }),
+    onSuccess: (res) => {
+      const routeHint = res?.routeSyncMessage ? `（${res.routeSyncMessage}）` : ''
+      msg.success((editing ? '租户已更新' : '租户已创建') + routeHint)
       setModalOpen(false)
       void qc.invalidateQueries({ queryKey: ['tq', 'tenants'] })
     },
@@ -76,18 +106,43 @@ export function TenantsPage() {
 
   const appsMut = useMutation({
     mutationFn: ({ id, subscribedApps }: { id: number; subscribedApps: string[] }) =>
-      api.request<{ cascadedRoles: string[] }>(`/api/v1/tianquan/tenants/${id}/apps`, {
+      api.request<{ cascadedRoles: string[]; routeSyncMessage?: string }>(`/api/v1/tianquan/tenants/${id}/apps`, {
         method: 'PUT',
         body: { subscribedApps },
       }),
     onSuccess: (res) => {
       const cascaded = res?.cascadedRoles ?? []
-      msg.success(
-        cascaded.length
-          ? `已更新开通应用，同步裁剪受影响角色：${cascaded.join('、')}`
-          : '开通应用配置已保存',
-      )
+      const parts = [
+        cascaded.length ? `已更新开通应用并裁剪角色：${cascaded.join('、')}` : '开通应用配置已保存',
+        res?.routeSyncMessage || '',
+      ].filter(Boolean)
+      msg.success(parts.join(' · '))
       setAppsTarget(null)
+      void qc.invalidateQueries({ queryKey: ['tq', 'tenants'] })
+    },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
+  const syncRouteMut = useMutation({
+    mutationFn: (id: number) =>
+      api.request<TenantItem & { routes?: string[] }>(`/api/v1/tianquan/tenants/${id}/sync-routes`, {
+        method: 'POST',
+      }),
+    onSuccess: (res) => {
+      if (res?.routeSyncStatus === 'FAILED') {
+        msg.error(res.routeSyncMessage || 'Cilium 路由下发失败')
+      } else {
+        msg.success(res?.routeSyncMessage || '已下发至 Cilium Gateway')
+      }
+      void qc.invalidateQueries({ queryKey: ['tq', 'tenants'] })
+    },
+    onError: (e: Error) => msg.error(e.message),
+  })
+
+  const deleteMut = useMutation({
+    mutationFn: (id: number) => api.request(`/api/v1/tianquan/tenants/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      msg.success('租户已删除并清理对应 Cilium 路由')
       void qc.invalidateQueries({ queryKey: ['tq', 'tenants'] })
     },
     onError: (e: Error) => msg.error(e.message),
@@ -154,7 +209,30 @@ export function TenantsPage() {
           columns={[
             { title: '租户名称', dataIndex: 'name', render: (v) => <strong>{v}</strong> },
             { title: '编码', dataIndex: 'code', render: (v) => <span className="tq-mono">{v}</span> },
-            { title: '访问域名', dataIndex: 'domain', render: (v) => <span className="tq-mono">{v || '—'}</span> },
+            {
+              title: '子域名 / 访问入口',
+              dataIndex: 'domain',
+              render: (v: string, r: TenantItem) =>
+                v ? (
+                  <Space direction="vertical" size={2}>
+                    <a href={`https://${v}/portal/`} target="_blank" rel="noreferrer" className="tq-mono">
+                      {v}
+                    </a>
+                    {r.subdomain && (
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        子域名: <span className="tq-mono">{r.subdomain}</span>
+                      </Typography.Text>
+                    )}
+                  </Space>
+                ) : (
+                  '—'
+                ),
+            },
+            {
+              title: 'Cilium 路由',
+              dataIndex: 'routeSyncStatus',
+              render: (v: string, r: TenantItem) => routeSyncTag(v, r.routeSyncMessage, r.routeSyncedAt),
+            },
             {
               title: '已开通应用',
               dataIndex: 'subscribedApps',
@@ -175,7 +253,16 @@ export function TenantsPage() {
               title: '操作',
               key: 'actions',
               render: (_, r) => (
-                <Space>
+                <Space size={4} wrap>
+                  <Button
+                    type="link"
+                    size="small"
+                    icon={<CloudUploadOutlined />}
+                    loading={syncRouteMut.isPending && syncRouteMut.variables === r.id}
+                    onClick={() => syncRouteMut.mutate(r.id)}
+                  >
+                    下发路由
+                  </Button>
                   <Button
                     type="link"
                     size="small"
@@ -193,12 +280,25 @@ export function TenantsPage() {
                     icon={<EditOutlined />}
                     onClick={() => {
                       setEditing(r)
-                      form.setFieldsValue(r)
+                      form.setFieldsValue({
+                        ...r,
+                        subdomain: r.subdomain || (r.domain?.endsWith(`.${baseDomain}`) ? r.domain.slice(0, -(baseDomain.length + 1)) : ''),
+                      })
                       setModalOpen(true)
                     }}
                   >
                     编辑
                   </Button>
+                  {r.code !== 'control' && (
+                    <Popconfirm
+                      title={`确认删除租户「${r.name}」并回收其 Cilium 路由？`}
+                      onConfirm={() => deleteMut.mutate(r.id)}
+                    >
+                      <Button type="link" size="small" danger icon={<DeleteOutlined />}>
+                        删除
+                      </Button>
+                    </Popconfirm>
+                  )}
                 </Space>
               ),
             },
@@ -213,15 +313,46 @@ export function TenantsPage() {
         onOk={() => void form.submit()}
         confirmLoading={saveMut.isPending}
       >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 14 }}
+          message={`子域名将自动拼接为 <子域名>.${baseDomain}，保存后自动下发 Cilium Gateway (${gatewayMetaQ.data?.gatewayName || 'stellar-test-gw'}) HTTPRoute`}
+        />
         <Form form={form} layout="vertical" onFinish={(v) => saveMut.mutate(v)}>
           <Form.Item name="name" label="租户名称" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="code" label="租户编码" rules={[{ required: true }]}>
-            <Input disabled={Boolean(editing)} />
+          <Form.Item
+            name="code"
+            label="租户编码"
+            rules={[
+              { required: true, message: '请输入租户编码' },
+              { pattern: /^[a-z0-9](?:[a-z0-9-]{0,31}[a-z0-9])?$/, message: '仅支持小写字母、数字和中划线' },
+            ]}
+          >
+            <Input
+              disabled={Boolean(editing)}
+              placeholder="如 acme / east-corp"
+              onChange={(e) => {
+                if (!editing && !form.isFieldTouched('subdomain')) {
+                  form.setFieldValue('subdomain', e.target.value.toLowerCase())
+                }
+              }}
+            />
           </Form.Item>
-          <Form.Item name="domain" label="访问域名">
-            <Input placeholder="tenant.stellar.k8s.internal.egon.top" />
+          <Form.Item
+            name="subdomain"
+            label="租户子域名（自动下发 Cilium Gateway）"
+            rules={[
+              { required: true, message: '请输入租户子域名' },
+              {
+                pattern: /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/,
+                message: '仅支持小写字母、数字和中划线，且不能以中划线开头或结尾',
+              },
+            ]}
+          >
+            <Input addonAfter={`.${baseDomain}`} placeholder="如 acme" />
           </Form.Item>
           <Space style={{ width: '100%' }} size={12}>
             <Form.Item name="contactName" label="联系人" style={{ flex: 1 }}>
