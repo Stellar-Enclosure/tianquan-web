@@ -203,6 +203,7 @@ function TianquanEmbeddedShell({
             layoutMode: 'content',
             hideHeader: true,
             hideFooter: true,
+            contentStyle: { overflow: 'hidden' },
           }}
         >
           <Routes>
@@ -283,6 +284,7 @@ function TianquanStandaloneShell({
           />
         ),
         layoutMode: 'standalone',
+        contentStyle: { overflow: 'hidden' },
         navigation,
         onNavigate: (item) => {
           if (item.path) navigate(item.path)

@@ -11,7 +11,6 @@ import {
   Checkbox,
   Descriptions,
   Drawer,
-  Flex,
   Form,
   Input,
   Modal,
@@ -168,64 +167,72 @@ export function OAuthClientsPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
-        flushTable
-        filters={
-          <Flex justify="space-between" align="center" wrap gap={8}>
-            <Space wrap>
-              <Input
-                placeholder="Client ID"
-                style={{ width: 170 }}
-                value={filters.clientId}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, clientId: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Input
-                placeholder="客户端名称"
-                style={{ width: 160 }}
-                value={filters.name}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, name: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Select
-                placeholder="全部类型"
-                style={{ width: 165 }}
-                value={filters.clientType || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, clientType: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={[
-                  { value: 'PUBLIC_PKCE', label: '公开客户端 (PKCE)' },
-                  { value: 'CONFIDENTIAL_M2M', label: '机密客户端 (M2M)' },
-                ]}
-              />
-              <Select
-                placeholder="全部状态"
-                style={{ width: 120 }}
-                value={filters.status || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, status: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={[...COMMON_STATUS_OPTIONS]}
-              />
-              <Button
-                onClick={() => {
-                  setFilters({ clientId: '', name: '', clientType: '', status: '' })
-                  resetPage()
-                }}
-              >
-                重置
-              </Button>
-            </Space>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          loading: clientsQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void clientsQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ clientId: '', name: '', clientType: '', status: '' })
+            resetPage()
+          },
+          items: [
+            <Input
+              key="clientId"
+              placeholder="Client ID"
+              style={{ width: '100%' }}
+              value={filters.clientId}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, clientId: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Input
+              key="name"
+              placeholder="客户端名称"
+              style={{ width: '100%' }}
+              value={filters.name}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, name: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Select
+              key="clientType"
+              placeholder="全部类型"
+              style={{ width: '100%' }}
+              value={filters.clientType || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, clientType: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[
+                { value: 'PUBLIC_PKCE', label: '公开客户端 (PKCE)' },
+                { value: 'CONFIDENTIAL_M2M', label: '机密客户端 (M2M)' },
+              ]}
+            />,
+            <Select
+              key="status"
+              placeholder="全部状态"
+              style={{ width: '100%' }}
+              value={filters.status || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, status: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[...COMMON_STATUS_OPTIONS]}
+            />,
+          ],
+        }}
+        actions={
+          <Space size={8}>
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -244,20 +251,22 @@ export function OAuthClientsPage() {
             >
               注册客户端
             </Button>
-          </Flex>
+          </Space>
         }
         table={
           <WorkspaceTable<OAuthClientItem>
             rowKey="id"
             loading={clientsQ.isPending}
             dataSource={clientsQ.data?.records ?? []}
+            locale={{ emptyText: '暂无 OAuth 客户端数据' }}
             columns={[
-              { title: 'Client ID', dataIndex: 'clientId', width: 220, code: true, strong: true },
-              { title: '客户端名称', dataIndex: 'name', width: 180, strong: true },
+              { title: 'Client ID', dataIndex: 'clientId', width: 220, fieldType: 'text', code: true, strong: true },
+              { title: '客户端名称', dataIndex: 'name', width: 180, fieldType: 'text', strong: true },
               {
                 title: '客户端类型',
                 dataIndex: 'clientType',
                 width: 155,
+                fieldType: 'enum',
                 filterOptions: [
                   { label: '公开客户端 (PKCE)', value: 'PUBLIC_PKCE' },
                   { label: '机密客户端 (M2M)', value: 'CONFIDENTIAL_M2M' },
@@ -272,12 +281,14 @@ export function OAuthClientsPage() {
                 title: '密钥版本',
                 dataIndex: 'secretVersion',
                 width: 100,
+                fieldType: 'number',
                 render: (v: number) => <span className="tq-mono">v{v ?? 1}</span>,
               },
               {
                 title: '授权模式',
                 dataIndex: 'grantTypes',
                 width: 220,
+                fieldType: 'text',
                 sortValue: (r) => r.grantTypes?.length ?? 0,
                 filterValue: (r) => r.grantTypes ?? [],
                 render: (g: string[]) => {
@@ -295,6 +306,7 @@ export function OAuthClientsPage() {
                 title: '允许 Scopes',
                 dataIndex: 'scopes',
                 width: 200,
+                fieldType: 'text',
                 render: (s: string) => {
                   const tokens = splitScopeTokens(s)
                   return (
@@ -310,13 +322,15 @@ export function OAuthClientsPage() {
                 title: 'Redirect URIs',
                 dataIndex: 'redirectUris',
                 width: 220,
+                fieldType: 'text',
                 render: (v: string) => <WorkspaceEllipsisText value={v} mono maxWidth={200} />,
               },
-              { title: 'Token TTL', dataIndex: 'accessTokenTtl', width: 110, mono: true },
+              { title: 'Token TTL', dataIndex: 'accessTokenTtl', width: 110, fieldType: 'text', mono: true },
               {
                 title: '已授权资源服务器',
                 dataIndex: 'resourceGrants',
                 width: 220,
+                fieldType: 'text',
                 sortValue: (r) => r.resourceGrants?.length ?? 0,
                 filterValue: (r) => (r.resourceGrants ?? []).map((x) => x.serverCode),
                 render: (gs: OAuthClientItem['resourceGrants']) => {
@@ -353,6 +367,7 @@ export function OAuthClientsPage() {
                 title: '状态',
                 dataIndex: 'status',
                 width: 100,
+                fieldType: 'enum',
                 filterOptions: COMMON_STATUS_OPTIONS,
                 render: (s: string) =>
                   s === 'ACTIVE' ? (
@@ -530,50 +545,57 @@ export function ResourceServersPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
-        flushTable
-        filters={
-          <Flex justify="space-between" align="center" wrap gap={8}>
-            <Space wrap>
-              <Input
-                placeholder="服务编码"
-                style={{ width: 150 }}
-                value={filters.code}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, code: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Input
-                placeholder="名称"
-                style={{ width: 160 }}
-                value={filters.name}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, name: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Select
-                placeholder="全部状态"
-                style={{ width: 120 }}
-                value={filters.status || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, status: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={[...COMMON_STATUS_OPTIONS]}
-              />
-              <Button
-                onClick={() => {
-                  setFilters({ code: '', name: '', status: '' })
-                  resetPage()
-                }}
-              >
-                重置
-              </Button>
-            </Space>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          loading: rsQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void rsQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ code: '', name: '', status: '' })
+            resetPage()
+          },
+          items: [
+            <Input
+              key="code"
+              placeholder="服务编码"
+              style={{ width: '100%' }}
+              value={filters.code}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, code: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Input
+              key="name"
+              placeholder="名称"
+              style={{ width: '100%' }}
+              value={filters.name}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, name: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Select
+              key="status"
+              placeholder="全部状态"
+              style={{ width: '100%' }}
+              value={filters.status || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, status: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[...COMMON_STATUS_OPTIONS]}
+            />,
+          ],
+        }}
+        actions={
+          <Space size={8}>
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -586,26 +608,29 @@ export function ResourceServersPage() {
             >
               注册资源服务器
             </Button>
-          </Flex>
+          </Space>
         }
         table={
           <WorkspaceTable<ResourceServerItem>
             rowKey="id"
             loading={rsQ.isPending}
             dataSource={rsQ.data?.records ?? []}
+            locale={{ emptyText: '暂无资源服务器数据' }}
             columns={[
-              { title: '服务编码', dataIndex: 'code', width: 150, code: true, strong: true },
-              { title: '服务名称', dataIndex: 'name', width: 180, strong: true },
+              { title: '服务编码', dataIndex: 'code', width: 150, fieldType: 'text', code: true, strong: true },
+              { title: '服务名称', dataIndex: 'name', width: 180, fieldType: 'text', strong: true },
               {
                 title: 'Audience (aud)',
                 dataIndex: 'audience',
                 width: 240,
+                fieldType: 'text',
                 render: (v: string) => <WorkspaceEllipsisText value={v} mono maxWidth={220} />,
               },
               {
                 title: '声明 Scopes',
                 dataIndex: 'scopes',
                 width: 240,
+                fieldType: 'text',
                 render: (v: string) => {
                   const tokens = splitScopeTokens(v)
                   return (
@@ -617,11 +642,12 @@ export function ResourceServersPage() {
                   )
                 },
               },
-              { title: '说明', dataIndex: 'note', width: 200 },
+              { title: '说明', dataIndex: 'note', width: 200, fieldType: 'text' },
               {
                 title: '状态',
                 dataIndex: 'status',
                 width: 100,
+                fieldType: 'enum',
                 filterOptions: COMMON_STATUS_OPTIONS,
                 render: (s: string) =>
                   s === 'ACTIVE' ? (
@@ -729,22 +755,34 @@ export function SessionsPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
-        flushTable
-        filters={
-          <Space wrap>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          loading: sessQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void sessQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ username: '', channel: '', ip: '' })
+            resetPage()
+          },
+          items: [
             <Input
+              key="username"
               placeholder="登录账号"
-              style={{ width: 150 }}
+              style={{ width: '100%' }}
               value={filters.username}
               onChange={(e) => {
                 setFilters((f) => ({ ...f, username: e.target.value }))
                 resetPage()
               }}
               allowClear
-            />
+            />,
             <Select
+              key="channel"
               placeholder="全部终端类型"
-              style={{ width: 140 }}
+              style={{ width: '100%' }}
               value={filters.channel || undefined}
               onChange={(v) => {
                 setFilters((f) => ({ ...f, channel: v ?? '' }))
@@ -755,50 +793,46 @@ export function SessionsPage() {
                 { value: 'BROWSER', label: '浏览器' },
                 { value: 'APP', label: 'App 移动端' },
               ]}
-            />
+            />,
             <Input
+              key="ip"
               placeholder="来源 IP"
-              style={{ width: 140 }}
+              style={{ width: '100%' }}
               value={filters.ip}
               onChange={(e) => {
                 setFilters((f) => ({ ...f, ip: e.target.value }))
                 resetPage()
               }}
               allowClear
-            />
-            <Button
-              onClick={() => {
-                setFilters({ username: '', channel: '', ip: '' })
-                resetPage()
-              }}
-            >
-              重置
-            </Button>
-          </Space>
-        }
+            />,
+          ],
+        }}
         table={
           <WorkspaceTable<DeviceSessionItem>
             rowKey="id"
             loading={sessQ.isPending}
             dataSource={sessQ.data?.records ?? []}
+            locale={{ emptyText: '暂无在线会话数据' }}
             columns={[
-              { title: '会话标识', dataIndex: 'sessionKey', width: 180, code: true },
-              { title: '登录账号', dataIndex: 'username', width: 140, mono: true, strong: true },
+              { title: '会话标识', dataIndex: 'sessionKey', width: 180, fieldType: 'text', code: true },
+              { title: '登录账号', dataIndex: 'username', width: 140, fieldType: 'text', mono: true, strong: true },
               {
                 title: '在线端数',
                 dataIndex: 'activeDevicesForUser',
                 width: 110,
+                fieldType: 'number',
                 render: (_: number, r: DeviceSessionItem) => (
                   <Tag style={{ margin: 0 }}>
                     {r.activeDevicesForUser} / {r.maxDevicesPerUser} 端
                   </Tag>
                 ),
               },
-              { title: '所属租户', dataIndex: 'tenantCode', width: 115, mono: true },
+              { title: '所属租户', dataIndex: 'tenantCode', width: 115, fieldType: 'text', mono: true },
               {
                 title: '终端类型',
                 dataIndex: 'channel',
                 width: 110,
+                fieldType: 'enum',
                 filterOptions: [
                   { label: '浏览器', value: 'BROWSER' },
                   { label: 'App', value: 'APP' },
@@ -809,19 +843,21 @@ export function SessionsPage() {
                   </Tag>
                 ),
               },
-              { title: '设备平台', dataIndex: 'platform', width: 160 },
-              { title: '接入客户端', dataIndex: 'clientName', width: 160 },
-              { title: '来源 IP', dataIndex: 'ipAddress', width: 145, mono: true },
+              { title: '设备平台', dataIndex: 'platform', width: 160, fieldType: 'text' },
+              { title: '接入客户端', dataIndex: 'clientName', width: 160, fieldType: 'text' },
+              { title: '来源 IP', dataIndex: 'ipAddress', width: 145, fieldType: 'text', mono: true },
               {
                 title: '登录时间',
                 dataIndex: 'loginAt',
                 width: 175,
+                fieldType: 'datetime',
                 render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
               {
                 title: '过期时间',
                 dataIndex: 'expiresAt',
                 width: 175,
+                fieldType: 'datetime',
                 render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
               {
@@ -897,43 +933,44 @@ export function SigningKeysPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
-        flushTable
-        toolbar={
-          <Flex justify="flex-end" style={{ width: '100%' }}>
-            <Space>
-              <Button icon={<KeyOutlined />} onClick={() => setJwksOpen(true)}>
-                预览 JWKS 公钥集
+        preserveTableOnEmpty
+        actions={
+          <Space size={8}>
+            <Popconfirm
+              title="轮转生成新的 RS256 主签发密钥？"
+              description="旧主密钥将自动降级为仅验签 (VERIFY_ONLY) 以保障在线 Token 平滑过渡。"
+              onConfirm={() => rotateMut.mutate()}
+            >
+              <Button type="primary" icon={<ReloadOutlined />} loading={rotateMut.isPending}>
+                轮转生成新主密钥
               </Button>
-              <Popconfirm
-                title="轮转生成新的 RS256 主签发密钥？"
-                description="旧主密钥将自动降级为仅验签 (VERIFY_ONLY) 以保障在线 Token 平滑过渡。"
-                onConfirm={() => rotateMut.mutate()}
-              >
-                <Button type="primary" icon={<ReloadOutlined />} loading={rotateMut.isPending}>
-                  轮转生成新主密钥
-                </Button>
-              </Popconfirm>
-            </Space>
-          </Flex>
+            </Popconfirm>
+            <Button icon={<KeyOutlined />} onClick={() => setJwksOpen(true)}>
+              预览 JWKS 公钥集
+            </Button>
+          </Space>
         }
         table={
           <WorkspaceTable<SigningKeyItem>
             rowKey="id"
             loading={keysQ.isPending}
             dataSource={keysQ.data?.records ?? []}
+            locale={{ emptyText: '暂无签名密钥数据' }}
             columns={[
-              { title: 'Key ID (kid)', dataIndex: 'kid', width: 220, code: true, strong: true },
+              { title: 'Key ID (kid)', dataIndex: 'kid', width: 220, fieldType: 'text', code: true, strong: true },
               {
                 title: '算法',
                 dataIndex: 'algorithm',
                 width: 110,
+                fieldType: 'enum',
                 render: (v: string) => <Tag style={{ margin: 0 }}>{v}</Tag>,
               },
-              { title: '用途', dataIndex: 'use', width: 100, mono: true },
+              { title: '用途', dataIndex: 'use', width: 100, fieldType: 'enum', mono: true },
               {
                 title: '密钥状态',
                 dataIndex: 'keyStatus',
                 width: 160,
+                fieldType: 'enum',
                 filterOptions: [
                   { label: '主签发 (ACTIVE)', value: 'ACTIVE' },
                   { label: '仅验签 (VERIFY_ONLY)', value: 'VERIFY_ONLY' },
@@ -953,12 +990,14 @@ export function SigningKeysPage() {
                 title: '创建时间',
                 dataIndex: 'createdAt',
                 width: 175,
+                fieldType: 'datetime',
                 render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
               {
                 title: '计划过期时间',
                 dataIndex: 'expiresAt',
                 width: 175,
+                fieldType: 'datetime',
                 render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
               {
@@ -1023,12 +1062,23 @@ export function OperationLogsPage() {
   return (
     <div className="tq-page">
       <WorkspaceList
-        flushTable
-        filters={
-          <Space wrap>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          loading: logsQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void logsQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ biz: '', appCode: '', action: '', result: '', summaryQuery: '' })
+            resetPage()
+          },
+          items: [
             <Select
+              key="biz"
               placeholder="全部业务"
-              style={{ width: 150 }}
+              style={{ width: '100%' }}
               value={filters.biz || undefined}
               onChange={(v) => {
                 setFilters((f) => ({ ...f, biz: v ?? '' }))
@@ -1036,20 +1086,22 @@ export function OperationLogsPage() {
               }}
               allowClear
               options={[...BIZ_OPTIONS]}
-            />
+            />,
             <Input
+              key="action"
               placeholder="动作编码 (action)"
-              style={{ width: 160 }}
+              style={{ width: '100%' }}
               value={filters.action}
               onChange={(e) => {
                 setFilters((f) => ({ ...f, action: e.target.value }))
                 resetPage()
               }}
               allowClear
-            />
+            />,
             <Select
+              key="result"
               placeholder="全部结果"
-              style={{ width: 120 }}
+              style={{ width: '100%' }}
               value={filters.result || undefined}
               onChange={(v) => {
                 setFilters((f) => ({ ...f, result: v ?? '' }))
@@ -1060,44 +1112,40 @@ export function OperationLogsPage() {
                 { value: 'SUCCESS', label: '成功' },
                 { value: 'FAILED', label: '失败' },
               ]}
-            />
+            />,
             <Input
+              key="summaryQuery"
               placeholder="摘要关键字"
-              style={{ width: 190 }}
+              style={{ width: '100%' }}
               value={filters.summaryQuery}
               onChange={(e) => {
                 setFilters((f) => ({ ...f, summaryQuery: e.target.value }))
                 resetPage()
               }}
               allowClear
-            />
-            <Button
-              onClick={() => {
-                setFilters({ biz: '', appCode: '', action: '', result: '', summaryQuery: '' })
-                resetPage()
-              }}
-            >
-              重置
-            </Button>
-          </Space>
-        }
+            />,
+          ],
+        }}
         table={
           <WorkspaceTable<OperationLogItem>
             rowKey="id"
             loading={logsQ.isPending}
             dataSource={logsQ.data?.records ?? []}
+            locale={{ emptyText: '暂无操作日志数据' }}
             columns={[
-              { title: 'ID', dataIndex: 'id', width: 92, mono: true },
+              { title: 'ID', dataIndex: 'id', width: 92, fieldType: 'number', mono: true },
               {
                 title: `时间 (${getBrowserTimeZone()})`,
                 dataIndex: 'timestamp',
                 width: 185,
+                fieldType: 'datetime',
                 render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
               {
                 title: '业务类型',
                 dataIndex: 'biz',
                 width: 145,
+                fieldType: 'enum',
                 filterOptions: BIZ_OPTIONS.map((b) => ({ label: `${b.label} (${b.value})`, value: b.value })),
                 render: (v: string) => <Tag style={{ margin: 0 }}>{v}</Tag>,
               },
@@ -1105,15 +1153,17 @@ export function OperationLogsPage() {
                 title: '所属租户',
                 key: 'tenantCode',
                 width: 115,
+                fieldType: 'text',
                 sortValue: (r) => r.tenantCode ?? r.tenantId,
                 filterValue: (r) => String(r.tenantCode ?? r.tenantId),
                 render: (_, r) => <WorkspaceEllipsisText value={r.tenantCode ?? r.tenantId} mono />,
               },
-              { title: '所属应用', dataIndex: 'appCode', width: 115, mono: true },
+              { title: '所属应用', dataIndex: 'appCode', width: 115, fieldType: 'text', mono: true },
               {
                 title: '操作职员',
                 key: 'staffName',
                 width: 125,
+                fieldType: 'text',
                 sortValue: (r) => r.staffName ?? r.staffId ?? '',
                 filterValue: (r) => String(r.staffName ?? r.staffId ?? ''),
                 render: (_, r) => <WorkspaceEllipsisText value={r.staffName ?? r.staffId} />,
@@ -1122,15 +1172,17 @@ export function OperationLogsPage() {
                 title: '所属组织',
                 key: 'orgName',
                 width: 150,
+                fieldType: 'text',
                 sortValue: (r) => r.orgName ?? r.orgId ?? '',
                 filterValue: (r) => String(r.orgName ?? r.orgId ?? ''),
                 render: (_, r) => <WorkspaceEllipsisText value={r.orgName ?? r.orgId} maxWidth={132} />,
               },
-              { title: '动作编码', dataIndex: 'action', width: 170, code: true, strong: true },
+              { title: '动作编码', dataIndex: 'action', width: 170, fieldType: 'text', code: true, strong: true },
               {
                 title: '执行结果',
                 dataIndex: 'result',
                 width: 105,
+                fieldType: 'enum',
                 filterOptions: [
                   { label: 'SUCCESS', value: 'SUCCESS' },
                   { label: 'FAILED', value: 'FAILED' },
@@ -1230,22 +1282,35 @@ export function LoginLogsPage() {
   return (
     <div className="tq-page">
       <WorkspaceList
-        flushTable
-        filters={
-          <Space wrap>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          hiddenActiveCount: filters.keyword ? 1 : 0,
+          loading: logsQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void logsQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ username: '', channel: '', result: '', ipAddress: '', keyword: '' })
+            resetPage()
+          },
+          items: [
             <Input
+              key="username"
               placeholder="登录账号"
-              style={{ width: 150 }}
+              style={{ width: '100%' }}
               value={filters.username}
               onChange={(e) => {
                 setFilters((f) => ({ ...f, username: e.target.value }))
                 resetPage()
               }}
               allowClear
-            />
+            />,
             <Select
+              key="channel"
               placeholder="全部端类型"
-              style={{ width: 130 }}
+              style={{ width: '100%' }}
               value={filters.channel || undefined}
               onChange={(v) => {
                 setFilters((f) => ({ ...f, channel: v ?? '' }))
@@ -1256,10 +1321,11 @@ export function LoginLogsPage() {
                 { value: 'BROWSER', label: 'BROWSER' },
                 { value: 'APP', label: 'APP' },
               ]}
-            />
+            />,
             <Select
+              key="result"
               placeholder="全部结果"
-              style={{ width: 120 }}
+              style={{ width: '100%' }}
               value={filters.result || undefined}
               onChange={(v) => {
                 setFilters((f) => ({ ...f, result: v ?? '' }))
@@ -1270,55 +1336,52 @@ export function LoginLogsPage() {
                 { value: 'SUCCESS', label: '成功' },
                 { value: 'FAILED', label: '失败' },
               ]}
-            />
+            />,
             <Input
+              key="ipAddress"
               placeholder="登录 IP"
-              style={{ width: 150 }}
+              style={{ width: '100%' }}
               value={filters.ipAddress}
               onChange={(e) => {
                 setFilters((f) => ({ ...f, ipAddress: e.target.value }))
                 resetPage()
               }}
               allowClear
-            />
+            />,
             <Input
+              key="keyword"
               placeholder="关键字（终端 / 客户端 / 说明）"
-              style={{ width: 210 }}
+              style={{ width: '100%' }}
               value={filters.keyword}
               onChange={(e) => {
                 setFilters((f) => ({ ...f, keyword: e.target.value }))
                 resetPage()
               }}
               allowClear
-            />
-            <Button
-              onClick={() => {
-                setFilters({ username: '', channel: '', result: '', ipAddress: '', keyword: '' })
-                resetPage()
-              }}
-            >
-              重置
-            </Button>
-          </Space>
-        }
+            />,
+          ],
+        }}
         table={
           <WorkspaceTable<LoginLogItem>
             rowKey="id"
             loading={logsQ.isPending}
             dataSource={logsQ.data?.records ?? []}
+            locale={{ emptyText: '暂无登录日志数据' }}
             columns={[
               {
                 title: `登录时间 (${getBrowserTimeZone()})`,
                 dataIndex: 'loginAt',
                 width: 185,
+                fieldType: 'datetime',
                 render: (v: string) => <span className="tq-mono">{formatLocalDateTime(v)}</span>,
               },
-              { title: '登录账号', dataIndex: 'username', width: 140, code: true, strong: true },
-              { title: '姓名 / 显示名', dataIndex: 'displayName', width: 130 },
+              { title: '登录账号', dataIndex: 'username', width: 140, fieldType: 'text', code: true, strong: true },
+              { title: '姓名 / 显示名', dataIndex: 'displayName', width: 130, fieldType: 'text' },
               {
                 title: '登录结果',
                 dataIndex: 'result',
                 width: 100,
+                fieldType: 'enum',
                 filterOptions: [
                   { label: '成功', value: 'SUCCESS' },
                   { label: '失败', value: 'FAILED' },
@@ -1338,31 +1401,42 @@ export function LoginLogsPage() {
                 title: '端类型',
                 dataIndex: 'channel',
                 width: 105,
+                fieldType: 'enum',
+                filterOptions: [
+                  { label: 'BROWSER', value: 'BROWSER' },
+                  { label: 'APP', value: 'APP' },
+                ],
                 render: (v: string) => <Tag style={{ margin: 0 }}>{v || 'BROWSER'}</Tag>,
               },
               {
                 title: '终端平台',
                 dataIndex: 'platform',
                 width: 210,
+                fieldType: 'text',
                 render: (v: string) => <WorkspaceEllipsisText value={v} maxWidth={190} />,
               },
               {
                 title: '客户端',
                 dataIndex: 'clientName',
                 width: 170,
+                fieldType: 'text',
                 render: (v: string) => <WorkspaceEllipsisText value={v} maxWidth={150} />,
               },
-              { title: '登录 IP', dataIndex: 'ipAddress', width: 145, mono: true },
+              { title: '登录 IP', dataIndex: 'ipAddress', width: 145, fieldType: 'text', mono: true },
               {
                 title: '所属租户',
                 key: 'tenantCode',
                 width: 115,
+                fieldType: 'text',
+                sortValue: (r) => r.tenantCode ?? r.tenantId,
+                filterValue: (r) => String(r.tenantCode ?? r.tenantId),
                 render: (_, r) => <WorkspaceEllipsisText value={r.tenantCode ?? r.tenantId} mono />,
               },
               {
                 title: '说明',
                 dataIndex: 'message',
                 width: 210,
+                fieldType: 'text',
                 render: (v: string) => <WorkspaceEllipsisText value={v} maxWidth={190} />,
               },
             ]}

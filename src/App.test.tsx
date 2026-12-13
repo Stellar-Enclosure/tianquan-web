@@ -5,7 +5,7 @@ import App from './App'
 import { TianquanAuthProvider } from './api/tianquanClient'
 import { TenantsPage } from './features/tianquan/DirectoryPages'
 import { AnnouncementsPage } from './features/tianquan/AnnouncementsPage'
-import { OperationLogsPage } from './features/tianquan/OAuthAndLogPages'
+import { LoginLogsPage, OperationLogsPage } from './features/tianquan/OAuthAndLogPages'
 import { UnifiedResourceCatalogPage } from './features/tianquan/RbacPages'
 import { accessLevelLabel, isScopeWithin } from './features/tianquan/types'
 import { formatLocalDateTime } from './utils/dateTime'
@@ -55,7 +55,7 @@ describe('Tianquan unified App entry', () => {
     expect(screen.queryByText('所属租户')).not.toBeInTheDocument()
   })
 
-  it('renders OperationLogsPage with Ant Design Pagination, no duplicate header/tag, and no total-count text', async () => {
+  it('renders OperationLogsPage with unified top pagination bar, separated query row, and no empty toolbar', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       if (url.includes('/operation-logs/page')) {
@@ -109,8 +109,19 @@ describe('Tianquan unified App entry', () => {
     expect(await screen.findByText('USER_LOGIN')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作日志' })).not.toBeInTheDocument()
     expect(screen.queryByText(/PostgreSQL JSON/)).not.toBeInTheDocument()
-    expect(container.querySelector('.ant-pagination')).not.toBeNull()
-    expect(container.querySelector('[data-region="pagination"]')?.textContent ?? '').not.toMatch(/共\s*\d+\s*条/)
+    const queryRegion = container.querySelector('[data-region="query"]')
+    const toolbarRegion = container.querySelector('[data-region="toolbar"]')
+    const paginationRegion = container.querySelector('[data-region="pagination"]')
+    const tableRegion = container.querySelector('[data-region="table"]')
+    expect(queryRegion).not.toBeNull()
+    expect(toolbarRegion).toBeNull()
+    expect(paginationRegion).not.toBeNull()
+    expect(tableRegion).not.toBeNull()
+    expect(paginationRegion?.classList.contains('se-tl-pagination-bar')).toBe(true)
+    expect(paginationRegion?.textContent ?? '').toContain('共 25 条')
+    expect(paginationRegion?.textContent ?? '').toContain('共 3 页')
+    // Top pagination bar sits before table region
+    expect(paginationRegion!.compareDocumentPosition(tableRegion!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('renders UnifiedResourceCatalogPage with single-value columns, horizontal button row, and +N field overflow badge', async () => {
@@ -174,7 +185,7 @@ describe('Tianquan unified App entry', () => {
     expect(container.querySelector('.tq-inline-btn-row')).not.toBeNull()
   })
 
-  it('renders TenantsPage with single-value columns, app subscription validity modal, tenant admin binding action, and visible bottom pagination', async () => {
+  it('renders TenantsPage with 4-row layout (query, actions toolbar, top pagination, table) and app subscription modal', async () => {
     let savedAppsBody: Record<string, unknown> | null = null
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
@@ -304,7 +315,10 @@ describe('Tianquan unified App entry', () => {
     expect(screen.getByText('绑定管理员')).toBeInTheDocument()
     expect(screen.getAllByText('数据初始化').length).toBeGreaterThan(0)
     expect(screen.getByText('+1')).toBeInTheDocument()
-    expect(container.querySelector('[data-region="pagination"] .ant-pagination')).not.toBeNull()
+    expect(container.querySelector('[data-region="query"]')).not.toBeNull()
+    expect(container.querySelector('[data-region="toolbar"]')?.textContent ?? '').toContain('新增租户')
+    expect(container.querySelector('[data-region="query"]')?.textContent ?? '').not.toContain('新增租户')
+    expect(container.querySelector('[data-region="pagination"].se-tl-pagination-bar')).not.toBeNull()
 
     // Open app validity configuration modal
     fireEvent.click(screen.getByText('开通应用'))
@@ -383,6 +397,52 @@ describe('Tianquan unified App entry', () => {
     expect(screen.getByText('已发布')).toBeInTheDocument()
     expect(screen.getByText('新增公告')).toBeInTheDocument()
     expect(screen.getByText(formatLocalDateTime('2026-12-12T06:00:00Z'))).toBeInTheDocument()
-    expect(container.querySelector('[data-region="pagination"] .ant-pagination')).not.toBeNull()
+    expect(container.querySelector('[data-region="toolbar"]')?.textContent ?? '').toContain('新增公告')
+    expect(container.querySelector('[data-region="pagination"].se-tl-pagination-bar')).not.toBeNull()
+  })
+
+  it('auto-collapses >4 search fields on LoginLogsPage and preserves table headers on 0 rows', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes('/login-logs/page')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            code: 200,
+            data: {
+              records: [],
+              page: {
+                total: 0,
+                pageNo: 1,
+                pageSize: 10,
+                pages: 0,
+                hasNext: false,
+                hasPrevious: false,
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(JSON.stringify({ success: true, code: 200, data: null }), { status: 200 })
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <TianquanAuthProvider>
+          <LoginLogsPage />
+        </TianquanAuthProvider>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('展开 (1)')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('关键字（终端 / 客户端 / 说明）')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('展开 (1)'))
+    expect(screen.getByPlaceholderText('关键字（终端 / 客户端 / 说明）')).toBeInTheDocument()
+    // Table column headers remain visible on 0 rows (preserveTableOnEmpty)
+    expect(container.querySelector('[data-workspace-table="true"]')).not.toBeNull()
+    expect(container.querySelector('.ant-table-thead')?.textContent ?? '').toContain('登录账号')
+    expect(screen.getByText('暂无登录日志数据')).toBeInTheDocument()
   })
 })

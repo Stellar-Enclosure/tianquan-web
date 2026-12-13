@@ -16,7 +16,6 @@ import {
   Card,
   Checkbox,
   Divider,
-  Flex,
   Form,
   Input,
   InputNumber,
@@ -129,70 +128,80 @@ export function UsersPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
-        flushTable
-        filters={
-          <Flex justify="space-between" align="center" wrap gap={8}>
-            <Space wrap>
-              <Input
-                placeholder="登录账号"
-                style={{ width: 140 }}
-                value={filters.username}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, username: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Input
-                placeholder="真实姓名"
-                style={{ width: 130 }}
-                value={filters.realName}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, realName: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Input
-                placeholder="手机号"
-                style={{ width: 140 }}
-                value={filters.mobile}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, mobile: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Input
-                placeholder="邮箱"
-                style={{ width: 160 }}
-                value={filters.email}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, email: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Select
-                placeholder="全部状态"
-                style={{ width: 120 }}
-                value={filters.status || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, status: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={[...USER_STATUS_OPTIONS]}
-              />
-              <Button
-                onClick={() => {
-                  setFilters({ username: '', realName: '', mobile: '', email: '', status: '' })
-                  resetPage()
-                }}
-              >
-                重置
-              </Button>
-            </Space>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          hiddenActiveCount: filters.status ? 1 : 0,
+          loading: usersQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void usersQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ username: '', realName: '', mobile: '', email: '', status: '' })
+            resetPage()
+          },
+          items: [
+            <Input
+              key="username"
+              placeholder="登录账号"
+              style={{ width: '100%' }}
+              value={filters.username}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, username: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Input
+              key="realName"
+              placeholder="真实姓名"
+              style={{ width: '100%' }}
+              value={filters.realName}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, realName: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Input
+              key="mobile"
+              placeholder="手机号"
+              style={{ width: '100%' }}
+              value={filters.mobile}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, mobile: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Input
+              key="email"
+              placeholder="邮箱"
+              style={{ width: '100%' }}
+              value={filters.email}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, email: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Select
+              key="status"
+              placeholder="全部状态"
+              style={{ width: '100%' }}
+              value={filters.status || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, status: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[...USER_STATUS_OPTIONS]}
+            />,
+          ],
+        }}
+        actions={
+          <Space size={8}>
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -205,13 +214,14 @@ export function UsersPage() {
             >
               新增用户
             </Button>
-          </Flex>
+          </Space>
         }
         table={
           <WorkspaceTable<UserItem>
             rowKey="id"
             loading={usersQ.isPending}
             dataSource={usersQ.data?.records ?? []}
+            locale={{ emptyText: '暂无用户数据' }}
             columns={[
               {
                 title: '头像',
@@ -221,22 +231,24 @@ export function UsersPage() {
                 columnFilter: 'none',
                 render: (v: string) => <Avatar src={v || undefined} icon={<UserOutlined />} size="small" />,
               },
-              { title: '登录账号', dataIndex: 'username', width: 140, code: true },
-              { title: '真实姓名', dataIndex: 'realName', width: 120, strong: true },
+              { title: '登录账号', dataIndex: 'username', width: 140, fieldType: 'text', code: true },
+              { title: '真实姓名', dataIndex: 'realName', width: 120, fieldType: 'text', strong: true },
               {
                 title: '性别',
                 dataIndex: 'gender',
                 width: 86,
+                fieldType: 'enum',
                 filterOptions: GENDER_OPTIONS,
                 render: (g: string) => genderLabel(g),
               },
-              { title: '民族 / 种族', dataIndex: 'ethnicity', width: 115 },
-              { title: '手机号', dataIndex: 'mobile', width: 145, mono: true },
-              { title: '邮箱', dataIndex: 'email', width: 200 },
+              { title: '民族 / 种族', dataIndex: 'ethnicity', width: 115, fieldType: 'text' },
+              { title: '手机号', dataIndex: 'mobile', width: 145, fieldType: 'text', mono: true },
+              { title: '邮箱', dataIndex: 'email', width: 200, fieldType: 'text' },
               {
                 title: '国籍与法定证件',
                 dataIndex: 'identityDocs',
                 width: 190,
+                fieldType: 'text',
                 sortValue: (r) => r.identityDocs?.length ?? 0,
                 filterValue: (r) => (r.identityDocs ?? []).map((d) => d.country),
                 render: (docs: IdentityDocItem[]) => {
@@ -288,6 +300,7 @@ export function UsersPage() {
                 title: '银行卡',
                 dataIndex: 'bankCards',
                 width: 170,
+                fieldType: 'text',
                 sortValue: (r) => r.bankCards?.length ?? 0,
                 filterValue: (r) => (r.bankCards ?? []).map((c) => c.bankName),
                 render: (cards: BankCardItem[]) => {
@@ -319,6 +332,7 @@ export function UsersPage() {
                 title: '状态',
                 dataIndex: 'status',
                 width: 100,
+                fieldType: 'enum',
                 filterOptions: USER_STATUS_OPTIONS,
                 render: (s: string) =>
                   s === 'ACTIVE' ? (
@@ -691,112 +705,121 @@ export function StaffsPage() {
 
         <Splitter.Panel className="tq-splitter-right">
           <WorkspaceList
-            flushTable
-            filters={
-              <Flex justify="space-between" align="center" wrap gap={8}>
-                <Space wrap>
-                  <Input
-                    placeholder="工号"
-                    style={{ width: 140 }}
-                    value={filters.empNo}
-                    onChange={(e) => {
-                      setFilters((f) => ({ ...f, empNo: e.target.value }))
-                      resetPage()
-                    }}
-                    allowClear
-                  />
-                  <Input
-                    placeholder="职员姓名"
-                    style={{ width: 140 }}
-                    value={filters.name}
-                    onChange={(e) => {
-                      setFilters((f) => ({ ...f, name: e.target.value }))
-                      resetPage()
-                    }}
-                    allowClear
-                  />
-                  <Select
-                    placeholder="全部状态"
-                    style={{ width: 130 }}
-                    value={filters.status || undefined}
-                    onChange={(v) => {
-                      setFilters((f) => ({ ...f, status: v ?? '' }))
-                      resetPage()
-                    }}
-                    allowClear
-                    options={[...STAFF_STATUS_OPTIONS]}
-                  />
-                  <Button
-                    onClick={() => {
-                      setFilters({ empNo: '', name: '', status: '' })
-                      resetPage()
-                    }}
-                  >
-                    重置
-                  </Button>
-                </Space>
-                <Space>
-                  <Button
-                    icon={<SettingOutlined />}
-                    onClick={() => {
-                      ruleForm.setFieldsValue(
-                        ruleQ.data ?? { prefix: 'EMP', dateFormat: 'YYYY', seqLength: 4, nextSeq: 1 },
-                      )
-                      setRuleOpen(true)
-                    }}
-                  >
-                    工号规则设置
-                  </Button>
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => {
-                      setEditing(null)
-                      form.resetFields()
-                      form.setFieldsValue({
-                        status: 'ACTIVE',
-                        orgId: selectedOrgId,
-                        deptId: selectedDeptId,
-                        extraDeptIds: [],
-                        extraPositionIds: [],
-                        workExperiences: [],
-                        educationExperiences: [],
-                        resumes: [],
-                      })
-                      setModalOpen(true)
-                    }}
-                  >
-                    新增职员
-                  </Button>
-                </Space>
-              </Flex>
+            preserveTableOnEmpty
+            search={{
+              defaultVisibleCount: 4,
+              loading: staffsQ.isFetching,
+              onSearch: () => {
+                resetPage()
+                void staffsQ.refetch()
+              },
+              onReset: () => {
+                setFilters({ empNo: '', name: '', status: '' })
+                resetPage()
+              },
+              items: [
+                <Input
+                  key="empNo"
+                  placeholder="工号"
+                  style={{ width: '100%' }}
+                  value={filters.empNo}
+                  onChange={(e) => {
+                    setFilters((f) => ({ ...f, empNo: e.target.value }))
+                    resetPage()
+                  }}
+                  allowClear
+                />,
+                <Input
+                  key="name"
+                  placeholder="职员姓名"
+                  style={{ width: '100%' }}
+                  value={filters.name}
+                  onChange={(e) => {
+                    setFilters((f) => ({ ...f, name: e.target.value }))
+                    resetPage()
+                  }}
+                  allowClear
+                />,
+                <Select
+                  key="status"
+                  placeholder="全部状态"
+                  style={{ width: '100%' }}
+                  value={filters.status || undefined}
+                  onChange={(v) => {
+                    setFilters((f) => ({ ...f, status: v ?? '' }))
+                    resetPage()
+                  }}
+                  allowClear
+                  options={[...STAFF_STATUS_OPTIONS]}
+                />,
+              ],
+            }}
+            actions={
+              <Space size={8}>
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    setEditing(null)
+                    form.resetFields()
+                    form.setFieldsValue({
+                      status: 'ACTIVE',
+                      orgId: selectedOrgId,
+                      deptId: selectedDeptId,
+                      extraDeptIds: [],
+                      extraPositionIds: [],
+                      workExperiences: [],
+                      educationExperiences: [],
+                      resumes: [],
+                    })
+                    setModalOpen(true)
+                  }}
+                >
+                  新增职员
+                </Button>
+                <Button
+                  icon={<SettingOutlined />}
+                  onClick={() => {
+                    ruleForm.setFieldsValue(
+                      ruleQ.data ?? { prefix: 'EMP', dateFormat: 'YYYY', seqLength: 4, nextSeq: 1 },
+                    )
+                    setRuleOpen(true)
+                  }}
+                >
+                  工号规则设置
+                </Button>
+              </Space>
             }
             table={
               <WorkspaceTable<StaffItem>
                 rowKey="id"
                 loading={staffsQ.isPending}
                 dataSource={staffsQ.data?.records ?? []}
+                locale={{ emptyText: '暂无职员数据' }}
                 columns={[
-                  { title: '工号', dataIndex: 'empNo', width: 130, code: true, strong: true },
-                  { title: '职员姓名', dataIndex: 'name', width: 120, strong: true },
-                  { title: '关联账号', dataIndex: 'username', width: 140, mono: true },
+                  { title: '工号', dataIndex: 'empNo', width: 130, fieldType: 'text', code: true, strong: true },
+                  { title: '职员姓名', dataIndex: 'name', width: 120, fieldType: 'text', strong: true },
+                  { title: '关联账号', dataIndex: 'username', width: 140, fieldType: 'text', mono: true },
                   {
                     title: '主组织',
                     dataIndex: 'orgName',
                     width: 160,
+                    fieldType: 'enum',
                     filterOptions: orgs.map((o) => ({ label: o.name, value: o.name })),
                   },
                   {
                     title: '主部门',
                     dataIndex: 'deptName',
                     width: 150,
+                    fieldType: 'enum',
                     filterOptions: depts.map((d) => ({ label: d.name, value: d.name })),
                   },
-                  { title: '主岗位', dataIndex: 'positionName', width: 150 },
+                  { title: '主岗位', dataIndex: 'positionName', width: 150, fieldType: 'text' },
                   {
                     title: '已绑定角色',
                     dataIndex: 'roles',
                     width: 210,
+                    fieldType: 'text',
                     sortValue: (r) => r.roles?.length ?? 0,
                     filterValue: (r) => (r.roles ?? []).map((x) => x.name),
                     render: (roles: StaffItem['roles']) => {
@@ -818,11 +841,12 @@ export function StaffsPage() {
                       )
                     },
                   },
-                  { title: '入职日期', dataIndex: 'hireDate', width: 120, mono: true },
+                  { title: '入职日期', dataIndex: 'hireDate', width: 120, fieldType: 'datetime', mono: true },
                   {
                     title: '离职日期',
                     dataIndex: 'leaveDate',
                     width: 120,
+                    fieldType: 'datetime',
                     mono: true,
                     render: (v: string) =>
                       v ? (
@@ -837,6 +861,7 @@ export function StaffsPage() {
                     title: '状态',
                     dataIndex: 'status',
                     width: 110,
+                    fieldType: 'enum',
                     filterOptions: STAFF_STATUS_OPTIONS,
                     render: (s: string) =>
                       s === 'ACTIVE' ? (

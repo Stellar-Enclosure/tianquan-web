@@ -437,50 +437,57 @@ export function TenantsPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
-        flushTable
-        filters={
-          <Flex justify="space-between" align="center" wrap gap={8}>
-            <Space wrap>
-              <Input
-                placeholder="租户名称"
-                style={{ width: 170 }}
-                value={filters.name}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, name: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Input
-                placeholder="租户编码"
-                style={{ width: 150 }}
-                value={filters.code}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, code: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Select
-                placeholder="全部状态"
-                style={{ width: 130 }}
-                value={filters.status || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, status: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={[...STATUS_FILTER_OPTIONS]}
-              />
-              <Button
-                onClick={() => {
-                  setFilters({ name: '', code: '', status: '' })
-                  resetPage()
-                }}
-              >
-                重置
-              </Button>
-            </Space>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          loading: tenantsQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void tenantsQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ name: '', code: '', status: '' })
+            resetPage()
+          },
+          items: [
+            <Input
+              key="name"
+              placeholder="租户名称"
+              style={{ width: '100%' }}
+              value={filters.name}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, name: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Input
+              key="code"
+              placeholder="租户编码"
+              style={{ width: '100%' }}
+              value={filters.code}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, code: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Select
+              key="status"
+              placeholder="全部状态"
+              style={{ width: '100%' }}
+              value={filters.status || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, status: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[...STATUS_FILTER_OPTIONS]}
+            />,
+          ],
+        }}
+        actions={
+          <Space size={8}>
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -497,20 +504,22 @@ export function TenantsPage() {
             >
               新增租户
             </Button>
-          </Flex>
+          </Space>
         }
         table={
           <WorkspaceTable<TenantItem>
             rowKey="id"
             loading={tenantsQ.isPending}
             dataSource={tenantsQ.data?.records ?? []}
+            locale={{ emptyText: '暂无租户数据' }}
             columns={[
-              { title: '租户名称', dataIndex: 'name', width: 170, strong: true },
-              { title: '租户编码', dataIndex: 'code', width: 120, code: true },
+              { title: '租户名称', dataIndex: 'name', width: 170, fieldType: 'text', strong: true },
+              { title: '租户编码', dataIndex: 'code', width: 120, fieldType: 'text', code: true },
               {
                 title: '子域名',
                 dataIndex: 'subdomain',
                 width: 120,
+                fieldType: 'text',
                 mono: true,
                 sortValue: (r) =>
                   r.subdomain ||
@@ -529,6 +538,7 @@ export function TenantsPage() {
                 title: '访问域名',
                 dataIndex: 'domain',
                 width: 250,
+                fieldType: 'text',
                 render: (v: string) =>
                   v ? (
                     <Tooltip title={`https://${v}/portal/`}>
@@ -557,6 +567,7 @@ export function TenantsPage() {
                 title: 'Cilium 路由',
                 dataIndex: 'routeSyncStatus',
                 width: 135,
+                fieldType: 'enum',
                 filterOptions: ROUTE_SYNC_FILTER_OPTIONS,
                 filterValue: (r) => r.routeSyncStatus || 'PENDING',
                 render: (v: string, r: TenantItem) => routeSyncTag(v, r.routeSyncMessage, r.routeSyncedAt),
@@ -565,6 +576,7 @@ export function TenantsPage() {
                 title: '数据初始化',
                 dataIndex: 'bootstrapStatus',
                 width: 125,
+                fieldType: 'enum',
                 filterOptions: BOOTSTRAP_STATUS_OPTIONS,
                 filterValue: (r) => r.bootstrapStatus || 'NOT_TRIGGERED',
                 render: (_: string, r: TenantItem) =>
@@ -574,6 +586,7 @@ export function TenantsPage() {
                 title: '已开通应用',
                 dataIndex: 'subscribedApps',
                 width: 240,
+                fieldType: 'text',
                 sortValue: (r) => r.appSubscriptions?.length ?? r.subscribedApps?.length ?? 0,
                 filterValue: (r) =>
                   (r.appSubscriptions?.length ?? 0) > 0
@@ -648,6 +661,7 @@ export function TenantsPage() {
                 title: '租户管理员',
                 dataIndex: 'adminUsers',
                 width: 210,
+                fieldType: 'text',
                 sortValue: (r) => r.adminUsers?.length ?? 0,
                 filterValue: (r) =>
                   (r.adminUsers ?? []).map((a) => `${a.realName} ${a.username}`),
@@ -689,13 +703,14 @@ export function TenantsPage() {
                   )
                 },
               },
-              { title: '联系人', dataIndex: 'contactName', width: 110 },
-              { title: '联系电话', dataIndex: 'contactPhone', width: 140, mono: true },
-              { title: '备注', dataIndex: 'note', width: 180 },
+              { title: '联系人', dataIndex: 'contactName', width: 110, fieldType: 'text' },
+              { title: '联系电话', dataIndex: 'contactPhone', width: 140, fieldType: 'text', mono: true },
+              { title: '备注', dataIndex: 'note', width: 180, fieldType: 'text' },
               {
                 title: '状态',
                 dataIndex: 'status',
                 width: 100,
+                fieldType: 'enum',
                 filterOptions: STATUS_FILTER_OPTIONS,
                 render: statusTag,
               },
@@ -1421,98 +1436,106 @@ export function RegionsPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
-        flushTable
-        filters={
-          <Flex justify="space-between" align="center" wrap gap={8}>
-            <Space wrap>
-              <Input
-                placeholder="区划名称"
-                style={{ width: 160 }}
-                value={filters.name}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, name: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Input
-                placeholder="区划编码"
-                style={{ width: 150 }}
-                value={filters.code}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, code: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Select
-                placeholder="全部层级"
-                style={{ width: 140 }}
-                value={filters.levelNo}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, levelNo: v }))
-                  resetPage()
-                }}
-                allowClear
-                options={levels.map((l) => ({ value: l.levelNo, label: `${l.levelNo}级 · ${l.levelName}` }))}
-              />
-              <Select
-                placeholder="全部状态"
-                style={{ width: 120 }}
-                value={filters.status || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, status: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={[...STATUS_FILTER_OPTIONS]}
-              />
-              <Button
-                onClick={() => {
-                  setFilters({ name: '', code: '', status: '' })
-                  resetPage()
-                }}
-              >
-                重置
-              </Button>
-            </Space>
-            <Space>
-              <Button
-                icon={<SettingOutlined />}
-                onClick={() => {
-                  levelForm.setFieldsValue({
-                    levels: levels.length ? levels : [{ levelNo: 1, levelName: '省 / 直辖市' }],
-                  })
-                  setLevelOpen(true)
-                }}
-              >
-                监管区划层级设置
-              </Button>
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={() => {
-                  setEditing(null)
-                  form.resetFields()
-                  form.setFieldsValue({ status: 'ACTIVE' })
-                  setModalOpen(true)
-                }}
-              >
-                新增区划
-              </Button>
-            </Space>
-          </Flex>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          loading: regionsQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void regionsQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ name: '', code: '', status: '' })
+            resetPage()
+          },
+          items: [
+            <Input
+              key="name"
+              placeholder="区划名称"
+              style={{ width: '100%' }}
+              value={filters.name}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, name: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Input
+              key="code"
+              placeholder="区划编码"
+              style={{ width: '100%' }}
+              value={filters.code}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, code: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Select
+              key="levelNo"
+              placeholder="全部层级"
+              style={{ width: '100%' }}
+              value={filters.levelNo}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, levelNo: v }))
+                resetPage()
+              }}
+              allowClear
+              options={levels.map((l) => ({ value: l.levelNo, label: `${l.levelNo}级 · ${l.levelName}` }))}
+            />,
+            <Select
+              key="status"
+              placeholder="全部状态"
+              style={{ width: '100%' }}
+              value={filters.status || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, status: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[...STATUS_FILTER_OPTIONS]}
+            />,
+          ],
+        }}
+        actions={
+          <Space size={8}>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => {
+                setEditing(null)
+                form.resetFields()
+                form.setFieldsValue({ status: 'ACTIVE' })
+                setModalOpen(true)
+              }}
+            >
+              新增区划
+            </Button>
+            <Button
+              icon={<SettingOutlined />}
+              onClick={() => {
+                levelForm.setFieldsValue({
+                  levels: levels.length ? levels : [{ levelNo: 1, levelName: '省 / 直辖市' }],
+                })
+                setLevelOpen(true)
+              }}
+            >
+              监管区划层级设置
+            </Button>
+          </Space>
         }
         table={
           <WorkspaceTable<RegionItem>
             rowKey="id"
             loading={regionsQ.isPending}
             dataSource={regionsQ.data?.records ?? []}
+            locale={{ emptyText: '暂无监管区划数据' }}
             columns={[
               {
                 title: '区划名称',
                 dataIndex: 'name',
                 width: 190,
+                fieldType: 'text',
                 render: (v: string) => (
                   <Space size={6}>
                     <EnvironmentOutlined style={{ color: '#315ACB' }} />
@@ -1520,11 +1543,12 @@ export function RegionsPage() {
                   </Space>
                 ),
               },
-              { title: '区划编码', dataIndex: 'code', width: 150, code: true },
+              { title: '区划编码', dataIndex: 'code', width: 150, fieldType: 'text', code: true },
               {
                 title: '监管层级',
                 dataIndex: 'levelNo',
                 width: 150,
+                fieldType: 'enum',
                 filterOptions: levels.map((l) => ({ label: `${l.levelNo}级 · ${l.levelName}`, value: l.levelNo })),
                 render: (v: number) => (
                   <Tag color="processing" style={{ margin: 0 }}>
@@ -1536,6 +1560,7 @@ export function RegionsPage() {
                 title: '上级区划',
                 dataIndex: 'parentId',
                 width: 170,
+                fieldType: 'text',
                 sortValue: (r) => allRegions.find((x) => x.id === r.parentId)?.name ?? '',
                 filterValue: (r) => allRegions.find((x) => x.id === r.parentId)?.name ?? '顶级区划',
                 render: (pid: number | null) => (
@@ -1545,11 +1570,12 @@ export function RegionsPage() {
                   />
                 ),
               },
-              { title: '排序号', dataIndex: 'sortOrder', width: 100, mono: true },
+              { title: '排序号', dataIndex: 'sortOrder', width: 100, fieldType: 'number', mono: true },
               {
                 title: '状态',
                 dataIndex: 'status',
                 width: 100,
+                fieldType: 'enum',
                 filterOptions: STATUS_FILTER_OPTIONS,
                 render: statusTag,
               },
@@ -1918,76 +1944,86 @@ export function OrganizationsPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
-        flushTable
-        filters={
-          <Flex justify="space-between" align="center" wrap gap={8}>
-            <Space wrap>
-              <Input
-                placeholder="组织名称"
-                style={{ width: 160 }}
-                value={filters.name}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, name: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Input
-                placeholder="组织编码"
-                style={{ width: 140 }}
-                value={filters.code}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, code: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Select
-                placeholder="所属监管区划"
-                style={{ width: 160 }}
-                value={filters.regionId}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, regionId: v }))
-                  resetPage()
-                }}
-                allowClear
-                options={regions.map((r) => ({ value: r.id, label: r.name }))}
-              />
-              <Select
-                placeholder="全部状态"
-                style={{ width: 120 }}
-                value={filters.status || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, status: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={[...STATUS_FILTER_OPTIONS]}
-              />
-              <Button
-                onClick={() => {
-                  setFilters({ name: '', code: '', status: '' })
-                  resetPage()
-                }}
-              >
-                重置
-              </Button>
-            </Space>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          loading: orgsQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void orgsQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ name: '', code: '', status: '' })
+            resetPage()
+          },
+          items: [
+            <Input
+              key="name"
+              placeholder="组织名称"
+              style={{ width: '100%' }}
+              value={filters.name}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, name: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Input
+              key="code"
+              placeholder="组织编码"
+              style={{ width: '100%' }}
+              value={filters.code}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, code: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Select
+              key="regionId"
+              placeholder="所属监管区划"
+              style={{ width: '100%' }}
+              value={filters.regionId}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, regionId: v }))
+                resetPage()
+              }}
+              allowClear
+              options={regions.map((r) => ({ value: r.id, label: r.name }))}
+            />,
+            <Select
+              key="status"
+              placeholder="全部状态"
+              style={{ width: '100%' }}
+              value={filters.status || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, status: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[...STATUS_FILTER_OPTIONS]}
+            />,
+          ],
+        }}
+        actions={
+          <Space size={8}>
             <Button type="primary" icon={<PlusOutlined />} onClick={openCreateDrawer}>
               新增组织
             </Button>
-          </Flex>
+          </Space>
         }
         table={
           <WorkspaceTable<OrgItem>
             rowKey="id"
             loading={orgsQ.isPending}
             dataSource={orgsQ.data?.records ?? []}
+            locale={{ emptyText: '暂无组织数据' }}
             columns={[
               {
                 title: '组织名称',
                 dataIndex: 'name',
                 width: 190,
+                fieldType: 'text',
                 render: (v: string) => (
                   <Space size={6}>
                     <BankOutlined style={{ color: '#315ACB' }} />
@@ -1995,18 +2031,32 @@ export function OrganizationsPage() {
                   </Space>
                 ),
               },
-              { title: '组织编码', dataIndex: 'code', width: 125, code: true },
-              { title: '简称', dataIndex: 'shortName', width: 110, render: (v?: string) => <WorkspaceEllipsisText value={v || '—'} maxWidth={96} /> },
+              { title: '组织编码', dataIndex: 'code', width: 125, fieldType: 'text', code: true },
+              {
+                title: '简称',
+                dataIndex: 'shortName',
+                width: 110,
+                fieldType: 'text',
+                render: (v?: string) => <WorkspaceEllipsisText value={v || '—'} maxWidth={96} />,
+              },
               {
                 title: '形态',
                 dataIndex: 'orgForm',
                 width: 90,
+                fieldType: 'enum',
+                filterOptions: ORG_FORM_OPTIONS.map((o) => ({ label: o.label, value: o.value })),
                 render: (v?: string) => <Tag color="geekblue" style={{ margin: 0 }}>{orgFormLabel(v)}</Tag>,
               },
               {
                 title: '核算组织',
                 dataIndex: 'isAccountingOrg',
                 width: 110,
+                fieldType: 'enum',
+                filterOptions: [
+                  { label: '核算组织', value: true },
+                  { label: '非核算', value: false },
+                ],
+                filterValue: (r) => Boolean(r.isAccountingOrg),
                 render: (v: boolean | undefined, r: OrgItem) =>
                   v ? (
                     <Tag color="purple" style={{ margin: 0 }}>
@@ -2020,12 +2070,16 @@ export function OrganizationsPage() {
                 title: '国家/地区',
                 dataIndex: 'countryCode',
                 width: 110,
+                fieldType: 'enum',
+                filterOptions: countries.map((c) => ({ label: c.name, value: c.code })),
                 render: (v?: string) => (v ? countryNameMap.get(v.toUpperCase()) ?? v : '—'),
               },
               {
                 title: '本位币种',
                 dataIndex: 'currencyCode',
                 width: 110,
+                fieldType: 'enum',
+                filterOptions: currencies.map((c) => ({ label: `${c.code} · ${c.name}`, value: c.code })),
                 render: (v?: string) =>
                   v ? `${v}${currencyNameMap.get(v.toUpperCase()) ? ` · ${currencyNameMap.get(v.toUpperCase())}` : ''}` : '—',
               },
@@ -2033,6 +2087,8 @@ export function OrganizationsPage() {
                 title: '职能类型',
                 dataIndex: 'functionTypeCodes',
                 width: 170,
+                fieldType: 'enum',
+                filterOptions: functionTypes.map((f) => ({ label: f.name, value: f.code })),
                 render: (codes?: string[]) => (
                   <WorkspaceOverflowTags
                     items={(codes ?? []).map((c) => ({
@@ -2048,14 +2104,16 @@ export function OrganizationsPage() {
                 title: '所属监管区划',
                 dataIndex: 'regionName',
                 width: 125,
+                fieldType: 'enum',
                 filterOptions: regions.map((r) => ({ label: r.name, value: r.name })),
                 render: (v: string | undefined) => (v ? <Tag color="blue" style={{ margin: 0 }}>{v}</Tag> : '—'),
               },
-              { title: '法定代表人', dataIndex: 'legalRep', width: 110 },
+              { title: '法定代表人', dataIndex: 'legalRep', width: 110, fieldType: 'text' },
               {
                 title: '注册标识号',
                 dataIndex: 'registrationNo',
                 width: 185,
+                fieldType: 'text',
                 mono: true,
                 render: (v: string | undefined, r: OrgItem) => <WorkspaceEllipsisText value={v || r.creditCode || '—'} maxWidth={165} />,
               },
@@ -2063,6 +2121,7 @@ export function OrganizationsPage() {
                 title: '纳税识别号',
                 dataIndex: 'taxpayerId',
                 width: 180,
+                fieldType: 'text',
                 mono: true,
                 render: (v?: string) => <WorkspaceEllipsisText value={v || '—'} maxWidth={160} />,
               },
@@ -2070,6 +2129,7 @@ export function OrganizationsPage() {
                 title: '状态',
                 dataIndex: 'status',
                 width: 95,
+                fieldType: 'enum',
                 filterOptions: STATUS_FILTER_OPTIONS,
                 render: statusTag,
               },
@@ -2545,50 +2605,57 @@ export function DepartmentsPage() {
         </Splitter.Panel>
         <Splitter.Panel className="tq-splitter-right">
           <WorkspaceList
-            flushTable
-            filters={
-              <Flex justify="space-between" align="center" wrap gap={8}>
-                <Space wrap>
-                  <Input
-                    placeholder="部门名称"
-                    style={{ width: 160 }}
-                    value={filters.name}
-                    onChange={(e) => {
-                      setFilters((f) => ({ ...f, name: e.target.value }))
-                      resetPage()
-                    }}
-                    allowClear
-                  />
-                  <Input
-                    placeholder="部门编码"
-                    style={{ width: 150 }}
-                    value={filters.code}
-                    onChange={(e) => {
-                      setFilters((f) => ({ ...f, code: e.target.value }))
-                      resetPage()
-                    }}
-                    allowClear
-                  />
-                  <Select
-                    placeholder="全部状态"
-                    style={{ width: 120 }}
-                    value={filters.status || undefined}
-                    onChange={(v) => {
-                      setFilters((f) => ({ ...f, status: v ?? '' }))
-                      resetPage()
-                    }}
-                    allowClear
-                    options={[...STATUS_FILTER_OPTIONS]}
-                  />
-                  <Button
-                    onClick={() => {
-                      setFilters({ name: '', code: '', status: '' })
-                      resetPage()
-                    }}
-                  >
-                    重置
-                  </Button>
-                </Space>
+            preserveTableOnEmpty
+            search={{
+              defaultVisibleCount: 4,
+              loading: deptsQ.isFetching,
+              onSearch: () => {
+                resetPage()
+                void deptsQ.refetch()
+              },
+              onReset: () => {
+                setFilters({ name: '', code: '', status: '' })
+                resetPage()
+              },
+              items: [
+                <Input
+                  key="name"
+                  placeholder="部门名称"
+                  style={{ width: '100%' }}
+                  value={filters.name}
+                  onChange={(e) => {
+                    setFilters((f) => ({ ...f, name: e.target.value }))
+                    resetPage()
+                  }}
+                  allowClear
+                />,
+                <Input
+                  key="code"
+                  placeholder="部门编码"
+                  style={{ width: '100%' }}
+                  value={filters.code}
+                  onChange={(e) => {
+                    setFilters((f) => ({ ...f, code: e.target.value }))
+                    resetPage()
+                  }}
+                  allowClear
+                />,
+                <Select
+                  key="status"
+                  placeholder="全部状态"
+                  style={{ width: '100%' }}
+                  value={filters.status || undefined}
+                  onChange={(v) => {
+                    setFilters((f) => ({ ...f, status: v ?? '' }))
+                    resetPage()
+                  }}
+                  allowClear
+                  options={[...STATUS_FILTER_OPTIONS]}
+                />,
+              ],
+            }}
+            actions={
+              <Space size={8}>
                 <Button
                   type="primary"
                   icon={<PlusOutlined />}
@@ -2601,26 +2668,29 @@ export function DepartmentsPage() {
                 >
                   新增部门
                 </Button>
-              </Flex>
+              </Space>
             }
             table={
               <WorkspaceTable<DeptItem>
                 rowKey="id"
                 loading={deptsQ.isPending}
                 dataSource={deptsQ.data?.records ?? []}
+                locale={{ emptyText: '暂无部门数据' }}
                 columns={[
-                  { title: '部门名称', dataIndex: 'name', width: 170, strong: true },
-                  { title: '部门编码', dataIndex: 'code', width: 140, code: true },
+                  { title: '部门名称', dataIndex: 'name', width: 170, fieldType: 'text', strong: true },
+                  { title: '部门编码', dataIndex: 'code', width: 140, fieldType: 'text', code: true },
                   {
                     title: '归属组织',
                     dataIndex: 'orgName',
                     width: 170,
+                    fieldType: 'enum',
                     filterOptions: orgs.map((o) => ({ label: o.name, value: o.name })),
                   },
                   {
                     title: '上级部门',
                     dataIndex: 'parentId',
                     width: 160,
+                    fieldType: 'text',
                     sortValue: (r) => allDepts.find((x) => x.id === r.parentId)?.name ?? '',
                     filterValue: (r) => allDepts.find((x) => x.id === r.parentId)?.name ?? '顶级部门',
                     render: (pid: number | null) => (
@@ -2630,11 +2700,12 @@ export function DepartmentsPage() {
                       />
                     ),
                   },
-                  { title: '负责人', dataIndex: 'managerName', width: 120 },
+                  { title: '负责人', dataIndex: 'managerName', width: 120, fieldType: 'text' },
                   {
                     title: '状态',
                     dataIndex: 'status',
                     width: 100,
+                    fieldType: 'enum',
                     filterOptions: STATUS_FILTER_OPTIONS,
                     render: statusTag,
                   },
@@ -2762,64 +2833,72 @@ export function PositionsPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
-        flushTable
-        filters={
-          <Flex justify="space-between" align="center" wrap gap={8}>
-            <Space wrap>
-              <Input
-                placeholder="岗位名称"
-                style={{ width: 160 }}
-                value={filters.name}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, name: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Input
-                placeholder="岗位编码"
-                style={{ width: 150 }}
-                value={filters.code}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, code: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Select
-                placeholder="岗位序列"
-                style={{ width: 160 }}
-                value={filters.sequence || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, sequence: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={[
-                  { value: 'BASIC', label: '基本序列 (P1-P9)' },
-                  { value: 'MANAGEMENT', label: '管理序列 (M1-M9)' },
-                ]}
-              />
-              <Select
-                placeholder="全部状态"
-                style={{ width: 120 }}
-                value={filters.status || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, status: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={[...STATUS_FILTER_OPTIONS]}
-              />
-              <Button
-                onClick={() => {
-                  setFilters({ name: '', code: '', sequence: '', status: '' })
-                  resetPage()
-                }}
-              >
-                重置
-              </Button>
-            </Space>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          loading: posQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void posQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ name: '', code: '', sequence: '', status: '' })
+            resetPage()
+          },
+          items: [
+            <Input
+              key="name"
+              placeholder="岗位名称"
+              style={{ width: '100%' }}
+              value={filters.name}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, name: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Input
+              key="code"
+              placeholder="岗位编码"
+              style={{ width: '100%' }}
+              value={filters.code}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, code: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Select
+              key="sequence"
+              placeholder="岗位序列"
+              style={{ width: '100%' }}
+              value={filters.sequence || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, sequence: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[
+                { value: 'BASIC', label: '基本序列 (P1-P9)' },
+                { value: 'MANAGEMENT', label: '管理序列 (M1-M9)' },
+              ]}
+            />,
+            <Select
+              key="status"
+              placeholder="全部状态"
+              style={{ width: '100%' }}
+              value={filters.status || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, status: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[...STATUS_FILTER_OPTIONS]}
+            />,
+          ],
+        }}
+        actions={
+          <Space size={8}>
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -2832,20 +2911,22 @@ export function PositionsPage() {
             >
               新增岗位
             </Button>
-          </Flex>
+          </Space>
         }
         table={
           <WorkspaceTable<PositionItem>
             rowKey="id"
             loading={posQ.isPending}
             dataSource={posQ.data?.records ?? []}
+            locale={{ emptyText: '暂无岗位数据' }}
             columns={[
-              { title: '岗位名称', dataIndex: 'name', width: 180, strong: true },
-              { title: '岗位编码', dataIndex: 'code', width: 150, code: true },
+              { title: '岗位名称', dataIndex: 'name', width: 180, fieldType: 'text', strong: true },
+              { title: '岗位编码', dataIndex: 'code', width: 150, fieldType: 'text', code: true },
               {
                 title: '岗位序列',
                 dataIndex: 'sequence',
                 width: 160,
+                fieldType: 'enum',
                 filterOptions: [
                   { label: '基本序列', value: 'BASIC' },
                   { label: '管理序列 (P6起)', value: 'MANAGEMENT' },
@@ -2860,19 +2941,22 @@ export function PositionsPage() {
                 title: '标准职级',
                 dataIndex: 'grade',
                 width: 110,
+                fieldType: 'enum',
                 render: (v: string) => <Tag style={{ margin: 0 }}>{v}</Tag>,
               },
-              { title: '所属部门', dataIndex: 'deptName', width: 160 },
+              { title: '所属部门', dataIndex: 'deptName', width: 160, fieldType: 'text' },
               {
                 title: '在职人数',
                 dataIndex: 'activeStaffCount',
                 width: 115,
+                fieldType: 'number',
                 render: (n: number) => `${n} 人`,
               },
               {
                 title: '状态',
                 dataIndex: 'status',
                 width: 100,
+                fieldType: 'enum',
                 filterOptions: STATUS_FILTER_OPTIONS,
                 render: statusTag,
               },

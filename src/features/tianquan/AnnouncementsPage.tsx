@@ -12,7 +12,6 @@ import {
 import {
   Button,
   DatePicker,
-  Flex,
   Form,
   Input,
   Modal,
@@ -182,51 +181,58 @@ export function AnnouncementsPage() {
     <div className="tq-page">
       {ctxHolder}
       <WorkspaceList
-        flushTable
-        filters={
-          <Flex justify="space-between" align="center" wrap gap={8}>
-            <Space wrap>
-              <Input
-                placeholder="公告标题"
-                style={{ width: 200 }}
-                value={filters.title}
-                onChange={(e) => {
-                  setFilters((f) => ({ ...f, title: e.target.value }))
-                  resetPage()
-                }}
-                allowClear
-              />
-              <Select
-                placeholder="全部分类"
-                style={{ width: 140 }}
-                value={filters.category || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, category: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={CATEGORY_OPTIONS.map((c) => ({ value: c.value, label: c.label }))}
-              />
-              <Select
-                placeholder="全部状态"
-                style={{ width: 130 }}
-                value={filters.status || undefined}
-                onChange={(v) => {
-                  setFilters((f) => ({ ...f, status: v ?? '' }))
-                  resetPage()
-                }}
-                allowClear
-                options={[...STATUS_FILTER_OPTIONS]}
-              />
-              <Button
-                onClick={() => {
-                  setFilters({ title: '', category: '', status: '' })
-                  resetPage()
-                }}
-              >
-                重置
-              </Button>
-            </Space>
+        preserveTableOnEmpty
+        search={{
+          defaultVisibleCount: 4,
+          loading: listQ.isFetching,
+          onSearch: () => {
+            resetPage()
+            void listQ.refetch()
+          },
+          onReset: () => {
+            setFilters({ title: '', category: '', status: '' })
+            resetPage()
+          },
+          items: [
+            <Input
+              key="title"
+              placeholder="公告标题"
+              style={{ width: '100%' }}
+              value={filters.title}
+              onChange={(e) => {
+                setFilters((f) => ({ ...f, title: e.target.value }))
+                resetPage()
+              }}
+              allowClear
+            />,
+            <Select
+              key="category"
+              placeholder="全部分类"
+              style={{ width: '100%' }}
+              value={filters.category || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, category: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={CATEGORY_OPTIONS.map((c) => ({ value: c.value, label: c.label }))}
+            />,
+            <Select
+              key="status"
+              placeholder="全部状态"
+              style={{ width: '100%' }}
+              value={filters.status || undefined}
+              onChange={(v) => {
+                setFilters((f) => ({ ...f, status: v ?? '' }))
+                resetPage()
+              }}
+              allowClear
+              options={[...STATUS_FILTER_OPTIONS]}
+            />,
+          ],
+        }}
+        actions={
+          <Space size={8}>
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -245,18 +251,20 @@ export function AnnouncementsPage() {
             >
               新增公告
             </Button>
-          </Flex>
+          </Space>
         }
         table={
           <WorkspaceTable<AnnouncementItem>
             rowKey="id"
             loading={listQ.isPending}
             dataSource={listQ.data?.records ?? []}
+            locale={{ emptyText: '暂无公告数据' }}
             columns={[
               {
                 title: '公告标题',
                 dataIndex: 'title',
                 width: 240,
+                fieldType: 'text',
                 strong: true,
                 render: (v: string, r: AnnouncementItem) => (
                   <a
@@ -271,6 +279,7 @@ export function AnnouncementsPage() {
                 title: '分类',
                 dataIndex: 'category',
                 width: 115,
+                fieldType: 'enum',
                 filterOptions: CATEGORY_OPTIONS.map((c) => ({ label: c.label, value: c.value })),
                 render: (v: string) => categoryTag(v),
               },
@@ -278,6 +287,7 @@ export function AnnouncementsPage() {
                 title: '重要级别',
                 dataIndex: 'priority',
                 width: 105,
+                fieldType: 'enum',
                 filterOptions: PRIORITY_OPTIONS.map((p) => ({ label: p.label, value: p.value })),
                 render: (v: string) => priorityTag(v),
               },
@@ -285,6 +295,11 @@ export function AnnouncementsPage() {
                 title: '置顶',
                 dataIndex: 'pinned',
                 width: 85,
+                fieldType: 'enum',
+                filterOptions: [
+                  { label: '置顶', value: true },
+                  { label: '否', value: false },
+                ],
                 sortValue: (r) => (r.pinned ? 1 : 0),
                 render: (v: boolean) =>
                   v ? (
@@ -299,15 +314,17 @@ export function AnnouncementsPage() {
                 title: '状态',
                 dataIndex: 'status',
                 width: 105,
+                fieldType: 'enum',
                 filterOptions: STATUS_FILTER_OPTIONS,
                 render: (_: string, r: AnnouncementItem) => announcementStatusTag(r.effectiveStatus, r.status),
               },
-              { title: '摘要', dataIndex: 'summary', width: 230 },
-              { title: '发布人', dataIndex: 'publisherName', width: 115 },
+              { title: '摘要', dataIndex: 'summary', width: 230, fieldType: 'text' },
+              { title: '发布人', dataIndex: 'publisherName', width: 115, fieldType: 'text' },
               {
                 title: '发布时间',
                 dataIndex: 'publishTime',
                 width: 175,
+                fieldType: 'datetime',
                 mono: true,
                 sortValue: (r) => r.publishTime ?? '',
                 render: (v?: string | null) => (v ? formatLocalDateTime(v) : '—'),
@@ -316,6 +333,7 @@ export function AnnouncementsPage() {
                 title: '失效时间',
                 dataIndex: 'expireTime',
                 width: 175,
+                fieldType: 'datetime',
                 mono: true,
                 sortValue: (r) => r.expireTime ?? '9999',
                 render: (v?: string | null) => (v ? formatLocalDateTime(v) : '长期有效'),

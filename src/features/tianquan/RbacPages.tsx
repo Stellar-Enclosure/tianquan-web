@@ -926,68 +926,76 @@ export function RolesAndGrantsPage() {
 
         <Splitter.Panel className="tq-splitter-right">
           <WorkspaceList
-            flushTable
-            filters={
-              <Flex justify="space-between" align="center" wrap gap={8}>
-                <Space wrap>
-                  <Input
-                    placeholder="角色名称"
-                    style={{ width: 150 }}
-                    value={filters.name}
-                    onChange={(e) => {
-                      setFilters((f) => ({ ...f, name: e.target.value }))
-                      resetPage()
-                    }}
-                    allowClear
-                  />
-                  <Input
-                    placeholder="角色编码"
-                    style={{ width: 160 }}
-                    value={filters.code}
-                    onChange={(e) => {
-                      setFilters((f) => ({ ...f, code: e.target.value }))
-                      resetPage()
-                    }}
-                    allowClear
-                  />
-                  <Select
-                    placeholder="全部来源"
-                    style={{ width: 130 }}
-                    value={filters.originType || undefined}
-                    onChange={(v) => {
-                      setFilters((f) => ({ ...f, originType: v ?? '' }))
-                      resetPage()
-                    }}
-                    allowClear
-                    options={[
-                      { value: 'PLATFORM', label: '平台系统' },
-                      { value: 'PRESET', label: '系统预置' },
-                      { value: 'CUSTOM', label: '企业自定义' },
-                    ]}
-                  />
-                  <Select
-                    placeholder="全部状态"
-                    style={{ width: 120 }}
-                    value={filters.status || undefined}
-                    onChange={(v) => {
-                      setFilters((f) => ({ ...f, status: v ?? '' }))
-                      resetPage()
-                    }}
-                    allowClear
-                    options={[
-                      { value: 'ACTIVE', label: '已启用' },
-                      { value: 'DISABLED', label: '已停用' },
-                    ]}
-                  />
-                  <Button
-                    onClick={() => {
-                      setFilters({ name: '', code: '', originType: '', status: '' })
-                      resetPage()
-                    }}
-                  >
-                    重置
-                  </Button>
-                </Space>
+            preserveTableOnEmpty
+            search={{
+              defaultVisibleCount: 4,
+              loading: rolesQ.isFetching,
+              onSearch: () => {
+                resetPage()
+                void rolesQ.refetch()
+              },
+              onReset: () => {
+                setFilters({ name: '', code: '', originType: '', status: '' })
+                resetPage()
+              },
+              items: [
+                <Input
+                  key="name"
+                  placeholder="角色名称"
+                  style={{ width: '100%' }}
+                  value={filters.name}
+                  onChange={(e) => {
+                    setFilters((f) => ({ ...f, name: e.target.value }))
+                    resetPage()
+                  }}
+                  allowClear
+                />,
+                <Input
+                  key="code"
+                  placeholder="角色编码"
+                  style={{ width: '100%' }}
+                  value={filters.code}
+                  onChange={(e) => {
+                    setFilters((f) => ({ ...f, code: e.target.value }))
+                    resetPage()
+                  }}
+                  allowClear
+                />,
+                <Select
+                  key="originType"
+                  placeholder="全部来源"
+                  style={{ width: '100%' }}
+                  value={filters.originType || undefined}
+                  onChange={(v) => {
+                    setFilters((f) => ({ ...f, originType: v ?? '' }))
+                    resetPage()
+                  }}
+                  allowClear
+                  options={[
+                    { value: 'PLATFORM', label: '平台系统' },
+                    { value: 'PRESET', label: '系统预置' },
+                    { value: 'CUSTOM', label: '企业自定义' },
+                  ]}
+                />,
+                <Select
+                  key="status"
+                  placeholder="全部状态"
+                  style={{ width: '100%' }}
+                  value={filters.status || undefined}
+                  onChange={(v) => {
+                    setFilters((f) => ({ ...f, status: v ?? '' }))
+                    resetPage()
+                  }}
+                  allowClear
+                  options={[
+                    { value: 'ACTIVE', label: '已启用' },
+                    { value: 'DISABLED', label: '已停用' },
+                  ]}
+                />,
+              ],
+            }}
+            actions={
+              <Space size={8}>
                 <Button
                   type="primary"
                   icon={<PlusOutlined />}
@@ -1004,20 +1012,22 @@ export function RolesAndGrantsPage() {
                 >
                   新增角色
                 </Button>
-              </Flex>
+              </Space>
             }
             table={
               <WorkspaceTable<RoleItem>
                 rowKey="id"
                 loading={rolesQ.isPending}
                 dataSource={rolesQ.data?.records ?? []}
+                locale={{ emptyText: '暂无角色数据' }}
                 columns={[
-                  { title: '角色名称', dataIndex: 'name', width: 160, strong: true },
-                  { title: '角色编码', dataIndex: 'code', width: 160, code: true },
+                  { title: '角色名称', dataIndex: 'name', width: 160, fieldType: 'text', strong: true },
+                  { title: '角色编码', dataIndex: 'code', width: 160, fieldType: 'text', code: true },
                   {
                     title: '角色来源',
                     dataIndex: 'originType',
                     width: 115,
+                    fieldType: 'enum',
                     filterOptions: [
                       { label: '平台系统', value: 'PLATFORM' },
                       { label: '系统预置', value: 'PRESET' },
@@ -1029,6 +1039,7 @@ export function RolesAndGrantsPage() {
                     title: '所属应用',
                     dataIndex: 'appCode',
                     width: 120,
+                    fieldType: 'enum',
                     filterOptions: (appsQ.data ?? []).map((a) => ({ label: a.appCode, value: a.appCode })),
                     render: (v: string) => <Tag style={{ margin: 0 }}>{v}</Tag>,
                   },
@@ -1036,8 +1047,9 @@ export function RolesAndGrantsPage() {
                     title: '继承角色数',
                     key: 'parentCount',
                     width: 115,
+                    fieldType: 'number',
                     sortValue: (r) => r.parentRoleIds?.length ?? 0,
-                    filterValue: (r) => String(r.parentRoleIds?.length ?? 0),
+                    filterValue: (r) => r.parentRoleIds?.length ?? 0,
                     render: (_, r) =>
                       r.parentRoleIds?.length ? (
                         <Tag color="blue" style={{ margin: 0 }}>
@@ -1051,25 +1063,29 @@ export function RolesAndGrantsPage() {
                     title: '授权页面数',
                     dataIndex: 'pageCount',
                     width: 115,
+                    fieldType: 'number',
                     render: (n: number) => `${n} 页`,
                   },
                   {
                     title: '授权按钮数',
                     dataIndex: 'actionCount',
                     width: 115,
+                    fieldType: 'number',
                     render: (n: number) => `${n} 项`,
                   },
                   {
                     title: '已绑职员数',
                     dataIndex: 'staffCount',
                     width: 115,
+                    fieldType: 'number',
                     render: (n: number) => `${n} 人`,
                   },
-                  { title: '职责说明', dataIndex: 'note', width: 200 },
+                  { title: '职责说明', dataIndex: 'note', width: 200, fieldType: 'text' },
                   {
                     title: '状态',
                     dataIndex: 'status',
                     width: 100,
+                    fieldType: 'enum',
                     filterOptions: [
                       { label: '已启用', value: 'ACTIVE' },
                       { label: '已停用', value: 'DISABLED' },
@@ -1383,82 +1399,89 @@ export function UnifiedResourceCatalogPage() {
 
         <Splitter.Panel className="tq-splitter-right">
           <WorkspaceList
-            flushTable
-            filters={
-              <Flex justify="space-between" align="center" wrap gap={8}>
-                <Space wrap>
-                  <Input
-                    placeholder="页面名称 / 编码 / 路由"
-                    style={{ width: 200 }}
-                    value={filters.name}
-                    onChange={(e) => {
-                      setFilters((f) => ({ ...f, name: e.target.value }))
-                      resetPage()
-                    }}
-                    allowClear
-                  />
-                  <Select
-                    placeholder="全部分组"
-                    style={{ width: 140 }}
-                    value={filters.group || undefined}
-                    onChange={(v) => {
-                      setFilters((f) => ({ ...f, group: v ?? '' }))
-                      resetPage()
-                    }}
-                    allowClear
-                    options={groupOptions}
-                  />
-                  <Button
-                    onClick={() => {
-                      setFilters({ name: '', group: '' })
-                      resetPage()
-                    }}
-                  >
-                    重置
-                  </Button>
-                </Space>
-                <Space>
-                  <Button
-                    icon={<SyncOutlined />}
-                    loading={syncTianshuMut.isPending}
-                    onClick={() => syncTianshuMut.mutate()}
-                  >
-                    从天枢同步应用
-                  </Button>
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => {
-                      menuForm.resetFields()
-                      menuForm.setFieldsValue({ group: '业务模块', superOnly: false })
-                      setMenuModal({ open: true, editing: null })
-                    }}
-                  >
-                    新增页面菜单
-                  </Button>
-                </Space>
-              </Flex>
+            preserveTableOnEmpty
+            search={{
+              defaultVisibleCount: 4,
+              loading: appsQ.isFetching,
+              onSearch: () => {
+                resetPage()
+                void appsQ.refetch()
+              },
+              onReset: () => {
+                setFilters({ name: '', group: '' })
+                resetPage()
+              },
+              items: [
+                <Input
+                  key="name"
+                  placeholder="页面名称 / 编码 / 路由"
+                  style={{ width: '100%' }}
+                  value={filters.name}
+                  onChange={(e) => {
+                    setFilters((f) => ({ ...f, name: e.target.value }))
+                    resetPage()
+                  }}
+                  allowClear
+                />,
+                <Select
+                  key="group"
+                  placeholder="全部分组"
+                  style={{ width: '100%' }}
+                  value={filters.group || undefined}
+                  onChange={(v) => {
+                    setFilters((f) => ({ ...f, group: v ?? '' }))
+                    resetPage()
+                  }}
+                  allowClear
+                  options={groupOptions}
+                />,
+              ],
+            }}
+            actions={
+              <Space size={8}>
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    menuForm.resetFields()
+                    menuForm.setFieldsValue({ group: '业务模块', superOnly: false })
+                    setMenuModal({ open: true, editing: null })
+                  }}
+                >
+                  新增页面菜单
+                </Button>
+                <Button
+                  icon={<SyncOutlined />}
+                  loading={syncTianshuMut.isPending}
+                  onClick={() => syncTianshuMut.mutate()}
+                >
+                  从天枢同步应用
+                </Button>
+              </Space>
             }
             table={
               <WorkspaceTable<CatalogMenu>
                 rowKey="id"
                 loading={appsQ.isPending}
                 dataSource={pagedMenus}
+                locale={{ emptyText: '暂无页面菜单数据' }}
                 columns={[
-                  { title: '页面名称', dataIndex: 'name', width: 150, strong: true },
+                  { title: '页面名称', dataIndex: 'name', width: 150, fieldType: 'text', strong: true },
                   {
                     title: '所属分组',
                     dataIndex: 'group',
                     width: 120,
+                    fieldType: 'enum',
                     filterOptions: groupOptions.map((g) => ({ label: g.label, value: g.value })),
                     render: (v: string) => <Tag style={{ margin: 0 }}>{v}</Tag>,
                   },
-                  { title: '页面编码', dataIndex: 'code', width: 195, code: true },
-                  { title: '路由路径', dataIndex: 'route', width: 175, mono: true },
+                  { title: '页面编码', dataIndex: 'code', width: 195, fieldType: 'text', code: true },
+                  { title: '路由路径', dataIndex: 'route', width: 175, fieldType: 'text', mono: true },
                   {
                     title: '可见范围',
                     dataIndex: 'superOnly',
                     width: 115,
+                    fieldType: 'enum',
                     filterOptions: [
                       { label: '平台专属', value: true },
                       { label: '租户可用', value: false },
@@ -1477,6 +1500,7 @@ export function UnifiedResourceCatalogPage() {
                   {
                     title: '操作按钮',
                     key: 'catalogActions',
+                    fieldType: 'text',
                     sortValue: (m) => m.actions.length,
                     filterValue: (m) => m.actions.map((a) => `${a.name} ${a.code}`),
                     render: (_, m) => (
@@ -1518,6 +1542,7 @@ export function UnifiedResourceCatalogPage() {
                     title: '业务字段',
                     key: 'catalogFields',
                     width: 280,
+                    fieldType: 'text',
                     sortValue: (m) => m.fields.length,
                     filterValue: (m) => m.fields.map((f) => `${f.name} ${f.key}`),
                     render: (_, m) => (
