@@ -48,7 +48,7 @@ import {
   WorkspaceOverflowTags,
   WorkspaceTable,
 } from '@stellar-enclosure/stellar-enclosure-web-shared'
-import { useFeatureApi } from '../../api/tianquanClient'
+import { readTianquanAccessToken, useFeatureApi } from '../../api/tianquanClient'
 import { formatLocalDateTime, getBrowserTimeZone, parseToDate } from '../../utils/dateTime'
 import { buildPageState, buildTablePagination, usePageState, type PageData } from './usePageQuery'
 import type {
@@ -1725,7 +1725,7 @@ async function fetchTianshuModeling<T>(
     }
     const qs = params.toString()
     const url = `/tianshu/api/v1/tianshu/modeling${path}${qs ? `?${qs}` : ''}`
-    const token = localStorage.getItem('stellar.tianquan.access_token')
+    const token = readTianquanAccessToken()
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (token) headers.Authorization = `Bearer ${token}`
     const resp = await fetch(url, { headers })
